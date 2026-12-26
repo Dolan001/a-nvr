@@ -1,0 +1,185 @@
+package com.example.a_nvr
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import java.net.Inet4Address
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
+
+/** A single, bounded Phase 0 experiment. It never publishes a media file as healthy. */
+class PhaseZeroRecordingService : Service() {
+    data class Request(val host: String, val port: Int, val path: String,
+                       val username: String, val password: String)
+
+    companion object {
+        const val START = "com.example.a_nvr.PHASE0_START"
+        const val STOP = "com.example.a_nvr.PHASE0_STOP"
+        private const val CHANNEL = "phase0_capture"
+        private const val NOTIFICATION_ID = 1001
+        val pending = AtomicReference<Request?>(null)
+        val state = AtomicReference("IDLE")
+    }
+
+    private var connectivity: ConnectivityManager? = null
+    private var callback: ConnectivityManager.NetworkCallback? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    @Volatile private var worker: Thread? = null
+    @Volatile private var handle = 0L
+    private val nativeLock = Any()
+    private val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == STOP) {
+            cancelled.set(true)
+            synchronized(nativeLock) { if (handle != 0L) NativeWriter.cancel(handle) }
+            state.set("STOPPING")
+            if (worker == null) finish()
+            return START_NOT_STICKY
+        }
+        val request = pending.getAndSet(null)
+        if (intent?.action != START || request == null || worker != null) {
+            state.set("FAILED")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        try {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, "A-NVR capture test",
+                NotificationManager.IMPORTANCE_LOW))
+            val notification = notification("Connecting to local camera")
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIFICATION_ID, notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            state.set("CONNECTING")
+            val cm = getSystemService(ConnectivityManager::class.java)
+            connectivity = cm
+            val networkRequest = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val networkCallback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (cancelled.get() || worker != null) return
+                    val localAddress = cm.getLinkProperties(network)?.linkAddresses
+                        ?.mapNotNull { it.address as? Inet4Address }
+                        ?.firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+                        ?.hostAddress
+                    if (localAddress == null) {
+                        state.set("NO_ROUTE")
+                        finish()
+                        return
+                    }
+                    worker = Thread({ runWriter(request, localAddress) }, "a-nvr-phase0-writer")
+                    worker?.start()
+                }
+                override fun onUnavailable() {
+                    state.set("NO_ROUTE")
+                    finish()
+                }
+            }
+            callback = networkCallback
+            cm.requestNetwork(networkRequest, networkCallback, 10_000)
+        } catch (_: SecurityException) {
+            state.set("PERMISSION_DENIED")
+            finish()
+        } catch (_: RuntimeException) {
+            state.set("FAILED")
+            finish()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun runWriter(request: Request, localAddress: String) {
+        val power = getSystemService(PowerManager::class.java)
+        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "A-NVR:phase0")
+        wakeLock?.acquire(60_000)
+        val directory = java.io.File(filesDir, "phase0")
+        if (!directory.exists() && !directory.mkdirs()) {
+            state.set("STORAGE_ERROR")
+            finish()
+            return
+        }
+        val output = java.io.File(directory, "${UUID.randomUUID()}.mkv.part")
+        val userInfo = if (request.username.isEmpty()) "" else
+            "${android.net.Uri.encode(request.username)}:${android.net.Uri.encode(request.password)}@"
+        val url = "rtsp://$userInfo${request.host}:${request.port}${request.path}"
+        try {
+            synchronized(nativeLock) { handle = NativeWriter.create() }
+            if (cancelled.get()) {
+                state.set("STOPPED")
+                return
+            }
+            state.set("CAPTURING_UNVERIFIED")
+            val result = NativeWriter.run(handle, url, localAddress, output.absolutePath, 30)
+            state.set(when {
+                cancelled.get() -> "STOPPED"
+                result == 0 -> "CLIP_PENDING_VALIDATION"
+                result == -3 -> "UNSUPPORTED_CODEC"
+                else -> "CAPTURE_FAILED"
+            })
+        } catch (_: UnsatisfiedLinkError) {
+            state.set("NATIVE_UNAVAILABLE")
+        } finally {
+            synchronized(nativeLock) {
+                if (handle != 0L) {
+                    NativeWriter.destroy(handle)
+                    handle = 0L
+                }
+            }
+            finish()
+        }
+    }
+
+    private fun notification(message: String): Notification {
+        val open = PendingIntent.getActivity(this, 0,
+            Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, 1,
+            Intent(this, PhaseZeroRecordingService::class.java).setAction(STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentTitle("A-NVR capture test")
+            .setContentText(message)
+            .setContentIntent(open)
+            .addAction(android.R.drawable.ic_media_pause, "Stop", stop)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun finish() {
+        callback?.let { networkCallback ->
+            try { connectivity?.unregisterNetworkCallback(networkCallback) } catch (_: RuntimeException) { }
+        }
+        callback = null
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        cancelled.set(true)
+        synchronized(nativeLock) { if (handle != 0L) NativeWriter.cancel(handle) }
+        callback?.let { try { connectivity?.unregisterNetworkCallback(it) } catch (_: RuntimeException) { } }
+        wakeLock?.let { if (it.isHeld) it.release() }
+        super.onDestroy()
+    }
+}

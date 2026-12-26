@@ -1,11 +1,23 @@
 package com.example.a_nvr
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import java.util.concurrent.atomic.AtomicBoolean
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private val discovering = AtomicBoolean(false)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        super.onCreate(savedInstanceState)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "a_nvr/phase0")
@@ -15,15 +27,108 @@ class MainActivity : FlutterActivity() {
                         "androidApi" to Build.VERSION.SDK_INT,
                         "ffmpegLoaded" to loadFfmpegLibraries(),
                     ))
+                    "getPhaseZeroState" -> result.success(PhaseZeroRecordingService.state.get())
+                    "discoverImouCandidates" -> {
+                        if (!discovering.compareAndSet(false, true)) {
+                            result.error("BUSY", "Discovery already running.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val candidates = try {
+                                val onvif = OnvifDiscovery.findCandidates(applicationContext)
+                                    .map { NsdRtspDiscovery.Candidate(it, 554) }
+                                (onvif + NsdRtspDiscovery.findCandidates(applicationContext))
+                                    .distinctBy { it.address to it.port }
+                                    .take(16)
+                            } catch (error: OnvifDiscovery.DiscoveryException) {
+                                runOnUiThread {
+                                    discovering.set(false)
+                                    result.error(error.code, "Camera discovery could not complete.", null)
+                                }
+                                return@Thread
+                            } catch (_: Exception) {
+                                runOnUiThread {
+                                    discovering.set(false)
+                                    result.error("DISCOVERY_FAILED", "Camera discovery could not complete.", null)
+                                }
+                                return@Thread
+                            }
+                            runOnUiThread {
+                                discovering.set(false)
+                                result.success(candidates.map { mapOf(
+                                    "host" to it.address,
+                                    "port" to it.port,
+                                ) })
+                            }
+                        }, "a-nvr-onvif-probe").start()
+                    }
+                    "startPhaseZero" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val host = args?.get("host") as? String ?: ""
+                        val port = args?.get("port") as? Int ?: 0
+                        val path = args?.get("path") as? String ?: ""
+                        val username = args?.get("username") as? String ?: ""
+                        val password = args?.get("password") as? String ?: ""
+                        if (!validHost(host) || port !in 1..65535 || !path.startsWith("/") ||
+                            path.length > 256 || path.contains("://") || path.any { it.isWhitespace() } ||
+                            username.length > 64 || password.length > 128) {
+                            result.error("INVALID_INPUT", "Enter a private LAN IPv4 address, port and RTSP path.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                            result.error("PERMISSION_DENIED", "Notification permission is required before capture.", null)
+                            return@setMethodCallHandler
+                        }
+                        val current = PhaseZeroRecordingService.state.get()
+                        if (current in setOf("QUEUED", "CONNECTING", "CAPTURING_UNVERIFIED", "STOPPING")) {
+                            result.error("BUSY", "A capture test is already active.", null)
+                            return@setMethodCallHandler
+                        }
+                        val request = PhaseZeroRecordingService.Request(host, port, path, username, password)
+                        if (!PhaseZeroRecordingService.pending.compareAndSet(null, request)) {
+                            result.error("BUSY", "A capture test is already queued.", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            PhaseZeroRecordingService.state.set("QUEUED")
+                            startForegroundService(Intent(this, PhaseZeroRecordingService::class.java)
+                                .setAction(PhaseZeroRecordingService.START))
+                            result.success("QUEUED")
+                        } catch (_: RuntimeException) {
+                            PhaseZeroRecordingService.pending.set(null)
+                            PhaseZeroRecordingService.state.set("FGS_NOT_ALLOWED")
+                            result.error("FGS_NOT_ALLOWED", "Android did not allow the capture service to start.", null)
+                        }
+                    }
+                    "stopPhaseZero" -> {
+                        PhaseZeroRecordingService.pending.set(null)
+                        startService(Intent(this, PhaseZeroRecordingService::class.java)
+                            .setAction(PhaseZeroRecordingService.STOP))
+                        result.success("STOPPING")
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun validHost(host: String): Boolean {
+        val parts = host.split('.')
+        if (parts.size != 4) return false
+        if (parts.any { !it.matches(Regex("(0|[1-9][0-9]{0,2})")) }) return false
+        val bytes = parts.map { it.toIntOrNull() ?: return false }
+        if (bytes.any { it !in 0..255 }) return false
+        return bytes[0] == 10 ||
+            (bytes[0] == 172 && bytes[1] in 16..31) ||
+            (bytes[0] == 192 && bytes[1] == 168) ||
+            (bytes[0] == 169 && bytes[1] == 254)
     }
 
     private fun loadFfmpegLibraries(): Boolean = try {
         System.loadLibrary("avutil")
         System.loadLibrary("avcodec")
         System.loadLibrary("avformat")
+        System.loadLibrary("a_nvr_writer")
         true
     } catch (_: UnsatisfiedLinkError) {
         false

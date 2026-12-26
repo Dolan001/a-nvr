@@ -20,6 +20,12 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 26
+        ndk { abiFilters += "arm64-v8a" }
+        externalNativeBuild {
+            cmake {
+                arguments += "-DFFMPEG_ROOT=${rootProject.projectDir}/../build/native/ffmpeg-arm64"
+            }
+        }
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -28,6 +34,12 @@ android {
     sourceSets {
         getByName("main") {
             jniLibs.srcDir("../../build/native/jniLibs")
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
         }
     }
 

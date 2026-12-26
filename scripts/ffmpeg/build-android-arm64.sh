@@ -27,6 +27,9 @@ mkdir -p "$repo_root/build/native" "$build_root" "$install_root"
 if [[ ! -d "$source_root" ]]; then
   tar -xJf "$source_archive" -C "$repo_root/build/native"
 fi
+if ! grep -q "A-NVR: bind the RTSP control socket" "$source_root/libavformat/rtsp.c"; then
+  patch -d "$source_root" -p1 < "$repo_root/scripts/ffmpeg/rtsp-bind-local-address.patch"
+fi
 cd "$build_root"
 "$source_root/configure" \
   --prefix="$install_root" \

@@ -1,40 +1,140 @@
 import 'package:a_nvr/main.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('a_nvr/phase0');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
-  tearDown(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null);
-  });
+  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-  testWidgets('shows truthful recording state and Android API', (tester) async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          expect(call.method, 'getPhaseZeroEnvironment');
-          return <String, Object?>{'androidApi': 36, 'ffmpegLoaded': true};
-        });
-
-    await tester.pumpWidget(const ANvrApp());
-    await tester.pumpAndSettle();
-
-    expect(find.text('A-NVR'), findsOneWidget);
-    expect(find.text('Recording unavailable'), findsOneWidget);
-    expect(find.text('Android API 36'), findsOneWidget);
-    expect(find.text('Native FFmpeg libraries loaded'), findsOneWidget);
-  });
-
-  testWidgets('does not claim device information without a native bridge', (
+  testWidgets('shows unverified state and native writer readiness', (
     tester,
   ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroEnvironment') {
+        return <String, Object?>{'androidApi': 31, 'ffmpegLoaded': true};
+      }
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      return null;
+    });
     await tester.pumpWidget(const ANvrApp());
     await tester.pumpAndSettle();
+    expect(find.text('Recording unverified'), findsOneWidget);
+    expect(find.text('Android API 31'), findsOneWidget);
+    expect(find.text('Native writer libraries loaded'), findsOneWidget);
+    expect(find.text('Capture state: IDLE'), findsOneWidget);
+    final pathField = tester.widget<TextField>(
+      find.widgetWithText(TextField, 'RTSP path, beginning with /'),
+    );
+    expect(pathField.controller?.text, '/cam/realmonitor?channel=1&subtype=0');
+  });
 
-    expect(find.text('Android device information unavailable'), findsOneWidget);
-    expect(find.text('Native FFmpeg libraries unavailable'), findsOneWidget);
-    expect(find.text('Recording unavailable'), findsOneWidget);
+  testWidgets('start sends credentials but does not display them', (
+    tester,
+  ) async {
+    Map<dynamic, dynamic>? captured;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroEnvironment') return null;
+      if (call.method == 'getPhaseZeroState') return 'QUEUED';
+      if (call.method == 'startPhaseZero') {
+        captured = call.arguments as Map;
+        return 'QUEUED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+      '192.168.1.2',
+    );
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'RTSP path, beginning with /'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'RTSP path, beginning with /'),
+      '/stream',
+    );
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera password'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Camera password'),
+      'private-test-value',
+    );
+    await tester.scrollUntilVisible(
+      find.text('Start 30-second test'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Start 30-second test'));
+    await tester.pumpAndSettle();
+    expect(captured?['password'], 'private-test-value');
+    expect(find.text('private-test-value'), findsNothing);
+  });
+
+  testWidgets('ONVIF candidate fills address only after selection', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'discoverImouCandidates') {
+        return <Map<String, Object?>>[
+          {'host': '192.168.1.25', 'port': 8554},
+        ];
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Detect Imou camera'));
+    await tester.pumpAndSettle();
+    expect(find.text('Select your camera candidate'), findsOneWidget);
+    await tester.tap(find.text('192.168.1.25:8554'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final hostField = tester.widget<TextField>(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+    );
+    expect(hostField.controller?.text, '192.168.1.25');
+    final portField = tester.widget<TextField>(
+      find.widgetWithText(TextField, 'RTSP port'),
+    );
+    expect(portField.controller?.text, '8554');
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'RTSP path, beginning with /'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final pathField = tester.widget<TextField>(
+      find.widgetWithText(TextField, 'RTSP path, beginning with /'),
+    );
+    expect(pathField.controller?.text, '/cam/realmonitor?channel=1&subtype=0');
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera username'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final userField = tester.widget<TextField>(
+      find.widgetWithText(TextField, 'Camera username'),
+    );
+    expect(userField.controller?.text, isEmpty);
   });
 }

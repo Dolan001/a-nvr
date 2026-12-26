@@ -1,0 +1,146 @@
+#include <jni.h>
+#include <atomic>
+#include <cstdint>
+#include <fcntl.h>
+#include <unistd.h>
+
+extern "C" {
+#include <libavcodec/codec_id.h>
+#include <libavformat/avformat.h>
+#include <libavutil/avutil.h>
+#include <libavutil/time.h>
+}
+
+// Phase 0 only: one bounded H.264 RTSP/TCP to MKV stream-copy operation.
+// The owning service must serialize run/cancel/destroy and retain every .part file
+// for reconciliation. This function never marks footage healthy.
+struct WriterHandle {
+    std::atomic<bool> cancelled{false};
+    std::atomic<bool> running{false};
+    std::atomic<int64_t> deadline_us{0};
+    std::atomic<int64_t> end_us{0};
+};
+
+static int interrupted(void *opaque) {
+    auto *handle = static_cast<WriterHandle *>(opaque);
+    const int64_t now = av_gettime_relative();
+    return handle->cancelled.load() || now > handle->deadline_us.load() ||
+           now > handle->end_us.load();
+}
+
+static int record(WriterHandle *handle, const char *url, const char *local_addr,
+                  const char *path, int max_seconds) {
+    if (!url || !local_addr || !path || !local_addr[0] || max_seconds < 1 ||
+        max_seconds > 120 || access(path, F_OK) == 0)
+        return -1;
+    AVFormatContext *input = avformat_alloc_context();
+    AVFormatContext *output = nullptr;
+    AVPacket *packet = nullptr;
+    AVDictionary *opts = nullptr;
+    int result = -2;
+    int video_index = -1;
+    int packets_written = 0;
+    int64_t first_packet_us = 0;
+
+    if (!input) return -2;
+    handle->end_us = av_gettime_relative() + int64_t(max_seconds + 15) * 1000000;
+    input->interrupt_callback = {interrupted, handle};
+    av_log_set_level(AV_LOG_QUIET); // Never emit camera URLs or native parser logs.
+    av_dict_set(&opts, "rtsp_transport", "tcp", 0);
+    av_dict_set(&opts, "localaddr", local_addr, 0);
+    av_dict_set(&opts, "allowed_media_types", "video", 0);
+    av_dict_set(&opts, "timeout", "10000000", 0);
+    handle->deadline_us = av_gettime_relative() + 10000000;
+    if (avformat_open_input(&input, url, nullptr, &opts) < 0) goto done;
+    handle->deadline_us = av_gettime_relative() + 10000000;
+    if (avformat_find_stream_info(input, nullptr) < 0) goto done;
+    video_index = av_find_best_stream(input, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    if (video_index < 0 || input->streams[video_index]->codecpar->codec_id != AV_CODEC_ID_H264) {
+        result = -3;
+        goto done;
+    }
+    if (avformat_alloc_output_context2(&output, nullptr, "matroska", path) < 0 || !output) goto done;
+    {
+        AVStream *out_stream = avformat_new_stream(output, nullptr);
+        if (!out_stream || avcodec_parameters_copy(out_stream->codecpar,
+                input->streams[video_index]->codecpar) < 0) goto done;
+        out_stream->codecpar->codec_tag = 0;
+        out_stream->time_base = input->streams[video_index]->time_base;
+    }
+    if (avio_open(&output->pb, path, AVIO_FLAG_WRITE) < 0) goto done;
+    if (avformat_write_header(output, nullptr) < 0) goto done;
+    packet = av_packet_alloc();
+    if (!packet) goto done;
+    while (!handle->cancelled.load() && av_gettime_relative() < handle->end_us.load()) {
+        handle->deadline_us = av_gettime_relative() + 10000000;
+        if (av_read_frame(input, packet) < 0) break;
+        if (packet->stream_index != video_index) {
+            av_packet_unref(packet);
+            continue;
+        }
+        if (packets_written == 0 && !(packet->flags & AV_PKT_FLAG_KEY)) {
+            av_packet_unref(packet);
+            continue;
+        }
+        if (first_packet_us == 0) first_packet_us = av_gettime_relative();
+        packet->stream_index = 0;
+        av_packet_rescale_ts(packet, input->streams[video_index]->time_base,
+                             output->streams[0]->time_base);
+        int write_result = av_interleaved_write_frame(output, packet);
+        av_packet_unref(packet);
+        if (write_result < 0) break;
+        ++packets_written;
+        if (av_gettime_relative() - first_packet_us >= int64_t(max_seconds) * 1000000) break;
+    }
+    if (packets_written > 0 && av_write_trailer(output) >= 0) {
+        result = handle->cancelled.load() ? -4 : 0;
+    }
+
+done:
+    av_packet_free(&packet);
+    av_dict_free(&opts);
+    if (output) {
+        if (output->pb) avio_closep(&output->pb);
+        avformat_free_context(output);
+    }
+    avformat_close_input(&input);
+    if (result == 0) {
+        int fd = open(path, O_RDONLY);
+        if (fd < 0 || fsync(fd) != 0) result = -5;
+        if (fd >= 0) close(fd);
+    }
+    return result;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_example_a_1nvr_NativeWriter_create(JNIEnv *, jobject) {
+    return reinterpret_cast<jlong>(new WriterHandle());
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_example_a_1nvr_NativeWriter_run(JNIEnv *env, jobject, jlong value,
+    jstring jurl, jstring jaddr, jstring jpath, jint seconds) {
+    auto *handle = reinterpret_cast<WriterHandle *>(value);
+    if (!handle || !jurl || !jaddr || !jpath || handle->running.exchange(true)) return -1;
+    const char *url = env->GetStringUTFChars(jurl, nullptr);
+    const char *addr = env->GetStringUTFChars(jaddr, nullptr);
+    const char *path = env->GetStringUTFChars(jpath, nullptr);
+    int result = (url && addr && path) ? record(handle, url, addr, path, seconds) : -2;
+    if (url) env->ReleaseStringUTFChars(jurl, url);
+    if (addr) env->ReleaseStringUTFChars(jaddr, addr);
+    if (path) env->ReleaseStringUTFChars(jpath, path);
+    handle->running = false;
+    return result;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_a_1nvr_NativeWriter_cancel(JNIEnv *, jobject, jlong value) {
+    auto *handle = reinterpret_cast<WriterHandle *>(value);
+    if (handle) handle->cancelled = true;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_a_1nvr_NativeWriter_destroy(JNIEnv *, jobject, jlong value) {
+    auto *handle = reinterpret_cast<WriterHandle *>(value);
+    if (handle && !handle->running.load()) delete handle;
+}

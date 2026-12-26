@@ -9,7 +9,9 @@ It is configured with GPL, nonfree, and version-3 features disabled and reports
 
 Rebuild the corresponding shared libraries with
 `scripts/ffmpeg/build-android-arm64.sh /path/to/ffmpeg-9.1.tar.xz` using Android
-NDK 28.2.13676358. The checked-in script holds the complete configure options.
+NDK 28.2.13676358. The checked-in script holds the complete configure options and applies
+`scripts/ffmpeg/rtsp-bind-local-address.patch` for per-socket route binding
+and same-origin RTSP redirects.
 The build's `build/native/ffmpeg-arm64-build/config.mak` and generated
 `build/native/ffmpeg-arm64-build/config.h` record the effective configuration.
 Build output and source are ignored by Git; no downloaded executable binaries

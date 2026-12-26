@@ -24,13 +24,27 @@ class FeasibilityScreen extends StatefulWidget {
 class _FeasibilityScreenState extends State<FeasibilityScreen> {
   static const _channel = MethodChannel('a_nvr/phase0');
   late final Future<Map<String, Object?>?> _environment = _readEnvironment();
+  final _host = TextEditingController();
+  final _port = TextEditingController(text: '554');
+  final _path = TextEditingController(
+    text: '/cam/realmonitor?channel=1&subtype=0',
+  );
+  final _username = TextEditingController();
+  final _password = TextEditingController();
+  String _state = 'IDLE';
+  String _discoveryStatus = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshState();
+  }
 
   Future<Map<String, Object?>?> _readEnvironment() async {
     try {
-      final result = await _channel.invokeMapMethod<String, Object?>(
+      return await _channel.invokeMapMethod<String, Object?>(
         'getPhaseZeroEnvironment',
       );
-      return result;
     } on MissingPluginException {
       return null;
     } on PlatformException {
@@ -38,47 +52,204 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
     }
   }
 
+  Future<void> _refreshState() async {
+    try {
+      final state = await _channel.invokeMethod<String>('getPhaseZeroState');
+      if (mounted) setState(() => _state = state ?? 'UNKNOWN');
+    } on PlatformException {
+      if (mounted) setState(() => _state = 'UNAVAILABLE');
+    } on MissingPluginException {
+      if (mounted) setState(() => _state = 'UNAVAILABLE');
+    }
+  }
+
+  Future<void> _start() async {
+    final args = <String, Object?>{
+      'host': _host.text.trim(),
+      'port': int.tryParse(_port.text.trim()) ?? 0,
+      'path': _path.text.trim(),
+      'username': _username.text,
+      'password': _password.text,
+    };
+    try {
+      await _channel.invokeMethod<String>('startPhaseZero', args);
+      _password.clear();
+      await _refreshState();
+    } on PlatformException catch (error) {
+      if (mounted) setState(() => _state = error.code);
+    } on MissingPluginException {
+      if (mounted) setState(() => _state = 'UNAVAILABLE');
+    }
+  }
+
+  Future<void> _stop() async {
+    try {
+      await _channel.invokeMethod<String>('stopPhaseZero');
+      await _refreshState();
+    } on PlatformException catch (error) {
+      if (mounted) setState(() => _state = error.code);
+    }
+  }
+
+  Future<void> _discoverImou() async {
+    setState(
+      () => _discoveryStatus = 'Looking for ONVIF and RTSP services on Wi-Fi…',
+    );
+    try {
+      final replies = await _channel.invokeListMethod<dynamic>(
+        'discoverImouCandidates',
+      );
+      final candidates = <({String host, int port})>[];
+      for (final reply in replies ?? <dynamic>[]) {
+        if (reply is Map && reply['host'] is String && reply['port'] is int) {
+          candidates.add((
+            host: reply['host'] as String,
+            port: reply['port'] as int,
+          ));
+        }
+      }
+      if (!mounted) return;
+      if (candidates.isEmpty) {
+        setState(
+          () => _discoveryStatus =
+              'No ONVIF or RTSP service replied. Check the router’s connected devices list.',
+        );
+        return;
+      }
+      final selected = await showDialog<({String host, int port})>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('Select your camera candidate'),
+          children: [
+            for (final candidate in candidates)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, candidate),
+                child: Text('${candidate.host}:${candidate.port}'),
+              ),
+          ],
+        ),
+      );
+      if (!mounted || selected == null) return;
+      _host.text = selected.host;
+      _port.text = selected.port.toString();
+      _path.text = '/cam/realmonitor?channel=1&subtype=0';
+      setState(
+        () => _discoveryStatus =
+            'Candidate filled. Confirm it is your Imou camera; the RTSP path may differ by firmware.',
+      );
+    } on PlatformException catch (error) {
+      if (mounted) {
+        setState(
+          () => _discoveryStatus = switch (error.code) {
+            'NO_WIFI' => 'Connect the phone to the camera Wi-Fi network first.',
+            'PERMISSION_DENIED' => 'Local discovery permission is unavailable.',
+            'BUSY' => 'A discovery probe is already running.',
+            _ =>
+              'Local discovery failed. Check the router’s connected devices list.',
+          },
+        );
+      }
+    } on MissingPluginException {
+      if (mounted) setState(() => _discoveryStatus = 'Discovery unavailable');
+    }
+  }
+
+  @override
+  void dispose() {
+    _host.dispose();
+    _port.dispose();
+    _path.dispose();
+    _username.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('A-NVR')),
     body: SafeArea(
-      child: Padding(
+      child: ListView(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Phase 0: feasibility',
-              style: Theme.of(context).textTheme.headlineSmall,
+        children: [
+          Text(
+            'Phase 0: feasibility',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 16),
+          const Text('Recording unverified'),
+          const SizedBox(height: 8),
+          const Text(
+            'One 30-second camera test writes a private .mkv.part file. '
+            'The app does not yet validate or publish clips as recordings.',
+          ),
+          const SizedBox(height: 16),
+          FutureBuilder<Map<String, Object?>?>(
+            future: _environment,
+            builder: (context, snapshot) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  snapshot.data?['androidApi'] is int
+                      ? 'Android API ${snapshot.data!['androidApi']}'
+                      : 'Android device information unavailable',
+                ),
+                Text(
+                  snapshot.data?['ffmpegLoaded'] == true
+                      ? 'Native writer libraries loaded'
+                      : 'Native writer libraries unavailable',
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
-            const Text('Recording unavailable'),
-            const SizedBox(height: 8),
-            const Text(
-              'The native stream writer and foreground recording service have not been validated. '
-              'This app does not record video yet.',
+          ),
+          const SizedBox(height: 16),
+          Text('Capture state: $_state'),
+          TextButton(
+            onPressed: _refreshState,
+            child: const Text('Refresh state'),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: _discoverImou,
+            child: const Text('Detect Imou camera'),
+          ),
+          if (_discoveryStatus.isNotEmpty) Text(_discoveryStatus),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _host,
+            decoration: const InputDecoration(
+              labelText: 'Camera LAN IPv4 address',
             ),
-            const SizedBox(height: 24),
-            FutureBuilder<Map<String, Object?>?>(
-              future: _environment,
-              builder: (context, snapshot) => Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    snapshot.data?['androidApi'] is int
-                        ? 'Android API ${snapshot.data!['androidApi']}'
-                        : 'Android device information unavailable',
-                  ),
-                  Text(
-                    snapshot.data?['ffmpegLoaded'] == true
-                        ? 'Native FFmpeg libraries loaded'
-                        : 'Native FFmpeg libraries unavailable',
-                  ),
-                ],
-              ),
+          ),
+          TextField(
+            controller: _port,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'RTSP port'),
+          ),
+          TextField(
+            controller: _path,
+            decoration: const InputDecoration(
+              labelText: 'RTSP path, beginning with /',
+              helperText: 'Imou candidate path; check camera settings if it fails.',
             ),
-          ],
-        ),
+          ),
+          TextField(
+            controller: _username,
+            decoration: const InputDecoration(labelText: 'Camera username'),
+          ),
+          TextField(
+            controller: _password,
+            obscureText: true,
+            enableSuggestions: false,
+            autocorrect: false,
+            decoration: const InputDecoration(labelText: 'Camera password'),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: _start,
+            child: const Text('Start 30-second test'),
+          ),
+          OutlinedButton(onPressed: _stop, child: const Text('Stop test')),
+        ],
       ),
     ),
   );
