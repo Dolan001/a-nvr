@@ -1,11 +1,11 @@
 # Implementation status
-Planning baseline — 26 December 2026. No app code, APK, camera test, device test or build has been performed by this documentation author.
+Initial planning baseline — 26 December 2026. Phase 0 implementation began on the `dolan` branch; current evidence is below.
 
-Project name and planned Android app display name: **A-NVR**. Naming documented; app implementation and naming verification NOT RUN because no app code exists.
+Project and Android launcher display name: **A-NVR**. The launcher label is set in the Android manifest; device display verification is NOT RUN.
 
 | Phase | Status | Evidence |
 |---|---|---|
-| 0 | NOT RUN | pending camera and device feasibility |
+| 0 | BLOCKED | Shell build and widget checks pass; native remux, FGS and physical gates remain NOT RUN |
 | 1 | NOT RUN | pending |
 | 2 | NOT RUN | pending |
 | 3 | NOT RUN | pending |
@@ -13,7 +13,25 @@ Project name and planned Android app display name: **A-NVR**. Naming documented;
 | 5–6 | DEFERRED | optional |
 
 ## Current next action
-Phase 0 only. Verify toolchain, camera capabilities, foreground service applicability, real native remux and screen-off behavior. Use a synthetic RTSP server where the real device is unavailable, but mark hardware gates BLOCKED/NOT RUN. Do not proceed to production UI until core feasibility confirmed.
+Phase 0 only. Add a source-built LGPL FFmpeg JNI remux spike and legitimate native started foreground service, then test synthetic and authorized real RTSP sources. Verify camera capabilities, actual socket route, playback, cancellation and screen-off operation. Do not proceed to production UI until the gate has evidence.
+
+## Phase 0 evidence — 26 December 2026
+
+| Check | Status | Evidence / remaining work |
+|---|---|---|
+| Android-only Flutter scaffold and launcher name | PASS | `lib/main.dart`, `android/app/src/main/AndroidManifest.xml`; app states recording is unavailable |
+| Temporary Android API probe | PASS (compile only) | `a_nvr/phase0` channel in `MainActivity.kt`; UI has no recording command or writer |
+| Flutter widget tests | PASS | `flutter test`, exit 0, two tests |
+| Dart analysis | PASS | `flutter analyze`, exit 0 |
+| arm64 debug APK compile | PASS (build only) | `env JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew assembleDebug --offline -Ptarget-platform=android-arm64 --console=plain`, exit 0; `build/app/outputs/apk/debug/app-debug.apk` (ignored local artifact) |
+| Full default debug build | NOT RUN to completion | `flutter build apk --debug` was interrupted during Gradle setup; an online Gradle retry was interrupted during artifact download; offline all-ABI Gradle build failed because Flutter debug jars for armeabi-v7a and x86_64 were absent from cache |
+| Flutter and Android toolchain | BLOCKED | `flutter doctor -v`, exit 0: Flutter 3.44.6, Dart 3.12.2, Android SDK 36, NDK 28.2.13676358, Java 17; some Android licenses unaccepted; API 37 SDK unavailable locally. Scaffold pins compile/target 36 and min 26 pending API 37 verification |
+| Native FFmpeg remux, MKV validation, cancellation, playback, FGS | NOT RUN | No FFmpeg source/build or recording service in this increment; no production fake recorder |
+| Real camera, route, offline/event/dual-camera, screen-off/BG/PERF | BLOCKED | No Android device connected or owner camera access in this session. All physical gates remain unverified |
+
+Android 17/API 37 direct LAN access requires the `ACCESS_LOCAL_NETWORK` runtime permission when targeting 37; this scaffold targets 36 until SDK 37 is installed and the permission path is implemented. `connectedDevice` is only a candidate FGS type and must meet its prerequisites before a service is started. Sources: [Android local network permission](https://developer.android.com/privacy-and-security/local-network-permission), [foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types).
+
+For the physical gate, connect an Android test phone and the two authorized cameras. Record device build and camera firmware privately; test one then two RTSP sources on Wi-Fi with WAN disconnected and on a user-managed hotspot, verify native socket route and camera-origin events, then inspect actual playable MKV/JPEG outputs. Repeat with mobile data on/off, screen locked and task swiped; run the required long screen-off and thermal checks. Keep credentials, IPs and media out of Git.
 
 ## Decisions / change log
 Initial planning decisions: Flutter + Kotlin + JNI; single camera, MKV, 60s default, audio off, snapshots off, local-only; see ADR and PRD. Owner can amend defaults. All physical assumptions unverified.
