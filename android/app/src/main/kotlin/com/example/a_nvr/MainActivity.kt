@@ -11,9 +11,21 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "a_nvr/phase0")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "getPhaseZeroEnvironment" -> result.success(mapOf("androidApi" to Build.VERSION.SDK_INT))
+                    "getPhaseZeroEnvironment" -> result.success(mapOf(
+                        "androidApi" to Build.VERSION.SDK_INT,
+                        "ffmpegLoaded" to loadFfmpegLibraries(),
+                    ))
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun loadFfmpegLibraries(): Boolean = try {
+        System.loadLibrary("avutil")
+        System.loadLibrary("avcodec")
+        System.loadLibrary("avformat")
+        true
+    } catch (_: UnsatisfiedLinkError) {
+        false
     }
 }

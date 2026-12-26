@@ -25,6 +25,12 @@ android {
         versionName = flutter.versionName
     }
 
+    sourceSets {
+        getByName("main") {
+            jniLibs.srcDir("../../build/native/jniLibs")
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

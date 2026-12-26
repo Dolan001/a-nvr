@@ -23,14 +23,14 @@ class FeasibilityScreen extends StatefulWidget {
 
 class _FeasibilityScreenState extends State<FeasibilityScreen> {
   static const _channel = MethodChannel('a_nvr/phase0');
-  late final Future<int?> _androidApi = _readAndroidApi();
+  late final Future<Map<String, Object?>?> _environment = _readEnvironment();
 
-  Future<int?> _readAndroidApi() async {
+  Future<Map<String, Object?>?> _readEnvironment() async {
     try {
       final result = await _channel.invokeMapMethod<String, Object?>(
         'getPhaseZeroEnvironment',
       );
-      return result?['androidApi'] as int?;
+      return result;
     } on MissingPluginException {
       return null;
     } on PlatformException {
@@ -59,12 +59,22 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
               'This app does not record video yet.',
             ),
             const SizedBox(height: 24),
-            FutureBuilder<int?>(
-              future: _androidApi,
-              builder: (context, snapshot) => Text(
-                snapshot.hasData
-                    ? 'Android API ${snapshot.data}'
-                    : 'Android device information unavailable',
+            FutureBuilder<Map<String, Object?>?>(
+              future: _environment,
+              builder: (context, snapshot) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    snapshot.data?['androidApi'] is int
+                        ? 'Android API ${snapshot.data!['androidApi']}'
+                        : 'Android device information unavailable',
+                  ),
+                  Text(
+                    snapshot.data?['ffmpegLoaded'] == true
+                        ? 'Native FFmpeg libraries loaded'
+                        : 'Native FFmpeg libraries unavailable',
+                  ),
+                ],
               ),
             ),
           ],

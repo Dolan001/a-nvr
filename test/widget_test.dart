@@ -15,7 +15,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           expect(call.method, 'getPhaseZeroEnvironment');
-          return <String, Object?>{'androidApi': 36};
+          return <String, Object?>{'androidApi': 36, 'ffmpegLoaded': true};
         });
 
     await tester.pumpWidget(const ANvrApp());
@@ -24,6 +24,7 @@ void main() {
     expect(find.text('A-NVR'), findsOneWidget);
     expect(find.text('Recording unavailable'), findsOneWidget);
     expect(find.text('Android API 36'), findsOneWidget);
+    expect(find.text('Native FFmpeg libraries loaded'), findsOneWidget);
   });
 
   testWidgets('does not claim device information without a native bridge', (
@@ -33,6 +34,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Android device information unavailable'), findsOneWidget);
+    expect(find.text('Native FFmpeg libraries unavailable'), findsOneWidget);
     expect(find.text('Recording unavailable'), findsOneWidget);
   });
 }
