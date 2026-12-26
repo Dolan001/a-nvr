@@ -1,0 +1,59 @@
+# Roadmap, architecture decision records and risk register
+
+## Phases and gates
+| Phase | Deliverables | Gate before proceeding |
+|---|---|---|
+| 0 Feasibility | Probe real camera; pin SDK/deps; minimal Kotlin FGS + native remux spike; test Media3 codec; FGS type/permission justification | Actual H.264 segment playback and cancel; LAN permission and valid FGS design; 8h screen-off test beyond 6h; if no real device mark BLOCKED, not pass |
+| 1 Foundation | Flutter app shell, native controller/service state machine, Room schema, Keystore, bridge contracts, mock fixtures | Unit/contract tests, compile debug APK, no secret logs; mock clearly test-only |
+| 2 Core recorder | Real FFmpeg JNI, segmentation, retention, gap tracker, reconnection, notifications, crash reconcile | T01–T05,T07–T10,T15–T16,T19–T23,T29; 24h real-device screen-off |
+| 3 Product UX | Dashboard, camera setup, live preview, JPEG, timeline/playback, export/pin/settings | T06,T11–T14,T17–T18,T27,T30; independent recorder remains healthy |
+| 4 Release hardening | Device matrix, 72h soak, thermal/power, migration, license and build checks, diagnostics docs | All P0 traceability gates, signed local APK, known limitations documented |
+| 5 Optional P1 | Automatic ONVIF discovery, PTZ, reboot opt-in, schedules, compatible MP4 exports | Separate measured tests; don't destabilize P0 |
+| 6 Optional P2 | Additional validated camera capacity, VPN, shared ingest preview, encryption | New ADR, security/performance review, explicit owner approval |
+
+## Accepted planning decisions (implementation validation pending)
+- ADR-001 Flutter UI + native Kotlin service: keeps familiar Flutter UI but native OS lifecycle and recording independent. Pure Flutter background isolate rejected for core reliability; all-Kotlin viable if owner later chooses.
+- ADR-002 FFmpeg JNI stream copy: Media3 is player not a general-purpose recorder; MediaRecorder/CameraX are not RTSP demuxers; no video re-encode by default. Cost: native build/licensing/security responsibilities.
+- ADR-003 MKV, 60s keyframe segments: recovery potential and audio flexibility, small interruption exposure; MP4 more shareable but ordinary MP4 trailer loss is risky. MKV does not guarantee recovery; test each segment.
+- ADR-004 Single-process native service initially: simpler DB and control; process death still stops recorder. Separate process only after evidence and ADR.
+- ADR-005 Separate preview session only if validated: lower implementation complexity; camera concurrent stream limit unknown; prioritize recorder and disable preview if needed.
+- ADR-006 App-specific media + Room: no broad storage permission; explicit export required for permanence; reconcile files/DB after interruptions.
+- ADR-007 LAN-only, no backend: local privacy, offline internet operation; remote access deferred to VPN; no Imou cloud scraping.
+- ADR-008 Connected-device FGS candidate: ongoing interaction with external camera; Phase 0 confirm legitimate prerequisites and policy. No timeout workaround. If impossible, stop and reconsider dedicated hardware/local server.
+- ADR-009 (superseded by ADR-014): first prove single-camera stream copy; P0 release requires dual-camera and native camera-event paths. Avoid unnecessary full-time decoding.
+
+## Risks
+| Risk | Severity | Mitigation / validation |
+|---|---|---|
+| OS kills service or user stops app | High | Truthful gaps; legal FGS; tests; no guarantee of uninterrupted capture |
+| Camera model/firmware codec or RTSP differences | High | Probe actual camera; H.264 main target; custom URL; capability flags |
+| Concurrent preview disconnects recorder | High | Test sessions, disable preview if unsafe; P1 shared ingestion |
+| Native blocked read / JNI crash | High | Interrupt callback, bounded deadlines, RAII, sanitizers, no duplicate worker |
+| Power/heat/storage wear | High | Stream copy, short files, quota, dedicated phone, monitor temperature; no exact lifetime claim |
+| Disk/DB mismatch | High | State protocol + fault injection and reconcile |
+| LAN permission revoked | High | Explicit permission flow, pause, no unauthorized retry |
+| Native library alignment/license | High | Verified build, 16 KB test, LGPL notices/source, review distribution |
+| Camera credential/footage exposure | High | Keystore, scoped files, no uploads, redaction, trusted LAN |
+| Unsupported audio / HEVC preview | Medium | Explicit flags, video-only option with disclosure, test playback |
+| Wall clock changes | Medium | Monotonic deadlines, UTC anchors, uncertain gaps |
+
+## Open questions and owner decisions
+Exact Ranger 2 firmware, stream codecs and available bitrate, concurrent sessions, preferred audio setting, real storage available, Android OS/build, distribution (personal sideload vs Play), actual app name/package ID, desired snapshot interval, desired retention. Defaults in PRD allow Phase 0 to proceed without blocking on cosmetic choices. Never infer actual compatibility or hardware reliability from documentation alone. Record decisions in STATUS and add ADR for changes.
+
+## v1.1 offline phase amendments
+Phase 0: OFF-01/02 feasibility (screen-off 8h includes no WAN where feasible); read-only edge capability probe separate and nonblocking. Phase 1: offline state contracts. Phase 2: OFF-01–04/06, native route and recovery. Phase 3: OFF-05 local library UX. Phase 4: include offline soak and verify P0 gate. Phase 5: separately approved, capability-gated history backfill OFF-07–10, manual import. No automatic sync by default.
+ADR-012: local route and actual packets, not internet validation, govern recorder availability. ADR-013: edge sync is optional read-only history ingestion with independent jobs and verified timestamp provenance; unsupported replay or SD failure leaves explicit gaps, no impact to P0. Live recording takes priority.
+
+
+## v1.2 phase amendments (normative)
+Phase 0: separately probe both cameras for RTSP, offline events and exact firmware, and benchmark two streams; single-camera native spike first, then event feed and dual feasibility. Phase 1: supervisor, per-camera policy/DTO/Room and capability adapter contracts. Phase 2: single-camera reliability first, then P0 dual workers, camera-origin event listener/clip controller, event coverage tracking and admission/retention. Phase 3: multi-camera dashboard, per-camera mode and output switches, event library and unsupported states. Phase 4: EV/MC matrix, two-camera offline 72h soak, at least one real camera-native event path; no false PASS. Phase 5: optional history/exact event clip import, discovery/PTZ, schedule. Phase 6: capacity beyond validated limit, VPN or other separate ADR. ADR-014: camera events and two concurrent cameras are P0; brand-neutral RTSP transport + independent event provider, no automatic phone detection. ADR-015: event-triggered live clips are not vendor-native historical clips; exact replay requires separately verified capability. ADR-016: global quota coordinator plus per-camera isolated actors and bounded admission; no promises of unlimited streams.
+
+## v1.4 network phases and ADR amendments
+ADR-017 (amended): wireless-first; existing Wi-Fi and manual hotspot P0. App-owned hotspot P1; Ethernet direct/switch and mixed P2. ADR-018: route-specific sockets, generation ownership; no process-wide binding. ADR-019: user/OS provisioning, no privileged API. ADR-020: failover opt-in P1, preconfigured verified routes and logged discontinuities. ADR-021: avoid extra hardware and Codex work until manual hotspot feasibility tested; optional future extensions reuse transport abstraction.
+Phase 0: verify both cameras over router Wi-Fi without WAN and manual hotspot without router/mobile data, native route, event support, one/two streams, screen-off and thermal behavior. Phase 1: minimal route entities, capability registry and wireless interfaces. Phase 2: wireless path recording, reconnect and P0 NET tests. Phase 3: manual setup guidance and route diagnostics. Phase 4: 24h/72h claimed topology/device soak and P0 evidence. Phase 5 (P1, separately approved): app-controlled hotspot and opt-in failover, NET-15/16/18. Phase 6 (P2, separately approved): direct/switch Ethernet and mixed paths, NET-02–04/13/14. Risks: client isolation, camera setup needs internet or second phone, hotspot timeout/heat, IP changes, unsupported native events, camera not joining fallback. Deferred hardware not P0 blockers.
+
+## ADR-022 — lightweight UI and started service independence (v1.5)
+Accepted planning decision: keep Flutter + Kotlin/JNI; native started service independent of UI binding; default static camera list, user-selected foreground live grid, lazy media lists, no background Flutter engine. P0 performance and BG gates in docs/16. No mandatory separate process or framework rewrite. Phase 0/2 prove headless capture before UI; Phase 3 profile; Phase 4 complete 72h matrix. Proposed numeric targets can change only by evidence-backed owner-approved ADR. Network priorities unchanged.
+
+## ADR-023 — selectable Home and camera-isolated media (v1.6)
+Accepted owner requirement: persistent List/Live Grid switch; List default to minimize cost; foreground-only bounded grid, preview lower priority than recording. Camera-specific libraries with native ownership validation; no aggregate media feed. Existing per-camera storage layout retained. Phase 0 probes dual preview feasibility when possible, not production UI; Phase 1 contracts; Phase 3 implementation and UI-06–13; Phase 4 PERF-07 and regression. Earlier no-live-grid decision superseded; other scope unchanged.

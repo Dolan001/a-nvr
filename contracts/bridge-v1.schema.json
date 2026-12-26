@@ -1,0 +1,360 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A-NVR bridge v1 logical envelopes",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/success"
+    },
+    {
+      "$ref": "#/$defs/failure"
+    },
+    {
+      "$ref": "#/$defs/event"
+    }
+  ],
+  "$defs": {
+    "request": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "args": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "v",
+        "requestId",
+        "args"
+      ],
+      "additionalProperties": false
+    },
+    "success": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ok": {
+          "const": true
+        },
+        "data": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "v",
+        "requestId",
+        "ok",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "failure": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ok": {
+          "const": false
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "minLength": 1
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "code",
+            "message",
+            "retryable"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "v",
+        "requestId",
+        "ok",
+        "error"
+      ],
+      "additionalProperties": false
+    },
+    "event": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "generationId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "type": {
+          "enum": [
+            "recorder.state",
+            "recorder.health",
+            "segment.completed",
+            "snapshot.completed",
+            "gap.changed",
+            "storage.changed",
+            "operation.completed",
+            "permission.changed",
+            "diagnostics.warning",
+            "camera.capability",
+            "camera.event",
+            "episode.changed",
+            "event.health",
+            "network.paths",
+            "network.route",
+            "network.failover",
+            "hotspot.state"
+          ]
+        },
+        "utcMs": {
+          "type": "integer"
+        },
+        "cameraId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "data": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "v",
+        "generationId",
+        "seq",
+        "type",
+        "utcMs",
+        "data"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "network.route",
+                  "network.failover"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "cameraId"
+            ],
+            "properties": {
+              "cameraId": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "network.route"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/routeStateData"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "cameraId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mode": {
+          "enum": [
+            "AUTO",
+            "WIFI_LAN",
+            "ETHERNET",
+            "PHONE_HOTSPOT"
+          ]
+        },
+        "primaryRouteId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "failoverEnabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "cameraId",
+        "mode",
+        "primaryRouteId",
+        "failoverEnabled"
+      ],
+      "additionalProperties": false,
+      "description": "v1.4: AUTO/WIFI_LAN/manual PHONE_HOTSPOT P0; ETHERNET P2; failoverEnabled true P1. Semantic capability checks required; enum is not proof of support."
+    },
+    "networkPath": {
+      "type": "object",
+      "properties": {
+        "pathId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "transport": {
+          "enum": [
+            "WIFI_LAN",
+            "ETHERNET",
+            "PHONE_HOTSPOT"
+          ]
+        },
+        "topologyHint": {
+          "enum": [
+            "DIRECT",
+            "SWITCH",
+            "UNKNOWN"
+          ]
+        },
+        "addressingStatus": {
+          "enum": [
+            "READY",
+            "REQUIRED",
+            "UNKNOWN"
+          ]
+        },
+        "wanStatus": {
+          "enum": [
+            "AVAILABLE",
+            "UNAVAILABLE",
+            "UNKNOWN"
+          ]
+        },
+        "state": {
+          "enum": [
+            "UNAVAILABLE",
+            "ADDRESSING_REQUIRED",
+            "PROBING",
+            "READY",
+            "LOST",
+            "UNSUPPORTED",
+            "NEEDS_PERMISSION",
+            "IDENTITY_MISMATCH"
+          ]
+        },
+        "hotspotOwner": {
+          "enum": [
+            "USER_MANAGED",
+            "APP_MANAGED",
+            "UNKNOWN"
+          ],
+          "description": "Optional for PHONE_HOTSPOT. APP_MANAGED reserved P1."
+        }
+      },
+      "required": [
+        "pathId",
+        "transport",
+        "topologyHint",
+        "addressingStatus",
+        "wanStatus",
+        "state"
+      ],
+      "additionalProperties": false,
+      "description": "P0 wireless paths only; Ethernet reserved P2."
+    },
+    "routeStateData": {
+      "type": "object",
+      "properties": {
+        "routeId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "transport": {
+          "enum": [
+            "WIFI_LAN",
+            "ETHERNET",
+            "PHONE_HOTSPOT",
+            null
+          ]
+        },
+        "state": {
+          "enum": [
+            "UNAVAILABLE",
+            "ADDRESSING_REQUIRED",
+            "PROBING",
+            "READY",
+            "LOST",
+            "UNSUPPORTED",
+            "NEEDS_PERMISSION",
+            "IDENTITY_MISMATCH"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "routeId",
+        "transport",
+        "state",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,25 @@
+# Private configuration and signing material
+.env
+.env.*
+!.env.example
+local.properties
+key.properties
+*.jks
+*.keystore
+
+# Camera media and local test output
+local-test-recordings/
+*.mkv
+*.mp4
+*.mkv.part
+*.jpg.part
+
+# Flutter, Android and editor output
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.gradle/
+build/
+.idea/
+*.iml
+.DS_Store
