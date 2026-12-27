@@ -64,6 +64,12 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
           if (_testFeedback.isNotEmpty) {
             _testFeedback = _state == 'CLIP_PENDING_VALIDATION'
                 ? 'Test ended. The clip still needs validation.'
+                : _state == 'RTSP_OPEN_FAILED'
+                ? 'Could not open the RTSP stream. Check the selected camera, path, and camera device login.'
+                : _state == 'STREAM_INFO_FAILED'
+                ? 'RTSP opened, but video stream details were unavailable.'
+                : _state == 'NO_VIDEO_PACKETS'
+                ? 'RTSP opened, but no video packets were written.'
                 : _state == 'QUEUED' ||
                       _state == 'CONNECTING' ||
                       _state == 'CAPTURING_UNVERIFIED'

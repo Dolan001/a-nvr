@@ -133,6 +133,9 @@ class PhaseZeroRecordingService : Service() {
                 cancelled.get() -> "STOPPED"
                 result == 0 -> "CLIP_PENDING_VALIDATION"
                 result == -3 -> "UNSUPPORTED_CODEC"
+                result == -6 -> "RTSP_OPEN_FAILED"
+                result == -7 -> "STREAM_INFO_FAILED"
+                result == -8 -> "NO_VIDEO_PACKETS"
                 else -> "CAPTURE_FAILED"
             })
         } catch (_: UnsatisfiedLinkError) {

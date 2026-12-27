@@ -104,7 +104,14 @@ The owner reported that tapping `Start 30-second test` appeared to do nothing, w
 |---|---|---|
 | Visible Start feedback and manual result refresh | PASS (build and UI tests) | `lib/main.dart` now shows request acceptance or a sanitized error beside Start, with `Refresh test result` nearby. `test/widget_test.dart` covers accepted and rejected requests. `dart format`, exit 0; `flutter test`, exit 0, six tests; `flutter analyze`, exit 0 |
 | Updated arm64 APK on S10e | PASS (build/install only) | Offline Gradle `assembleDebug -Ptarget-platform=android-arm64`, exit 0; `adb install -r`, exit 0; `am start`, exit 0. Sanitized UI inspection showed `Capture state: IDLE` on the installed app. The new Refresh control is below the current visible viewport, so physical interaction with it is pending |
-| Imou capture after feedback update | NOT RUN | Owner must reselect the candidate and enter camera credentials on the phone. A-NVR still has no validated RTSP media, socket-route or background result |
+| Imou capture after feedback update | FAIL | Owner entered camera details on the S10e and started the test; the result was `CAPTURE_FAILED`. A-NVR still has no validated RTSP media, socket-route or background result |
+
+The owner then started the test on S10e. The visible state reached `CONNECTING`; after refreshing, it became `CAPTURE_FAILED`. Counting the app-private Phase 0 directory found zero files. This proves the Start request reached the native service but does not identify whether RTSP open, stream inspection or an earlier media step failed. OmniNVR connected to the camera separately, which does not establish that A-NVR used the same endpoint, path or camera credentials.
+
+| Check | Status | Evidence / remaining work |
+|---|---|---|
+| First owner-entered capture attempt | FAIL | S10e A-NVR UI showed `CONNECTING`, then `CAPTURE_FAILED` on manual refresh. Private output file count: 0. No validated clip or socket-route evidence |
+| Sanitized native failure stages | PASS (build and UI tests) | `recording_spike.cpp` now returns distinct integer outcomes for RTSP open failure, stream-info failure and no video packets written. The service exposes only fixed state codes; the UI explains them without forwarding URL, address, credentials or native parser logs. `flutter test`, exit 0, seven tests; `flutter analyze`, exit 0; offline arm64 Gradle `assembleDebug`, exit 0; `zipalign -c -P 16 -v 4`, exit 0, verification successful; `adb install -r` and `am start`, both exit 0. A repeat camera test is pending |
 
 Automatic approval review rejected an attempt to print and temporarily store the actual OmniNVR camera addresses for comparison, citing private-IP exposure. The safer count-only comparison above completed; no addresses were shared or committed.
 

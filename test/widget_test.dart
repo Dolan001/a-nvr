@@ -116,6 +116,35 @@ void main() {
     );
   });
 
+  testWidgets('sanitized native open failure is shown after refresh', (
+    tester,
+  ) async {
+    var state = 'QUEUED';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return state;
+      if (call.method == 'startPhaseZero') return 'QUEUED';
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Start 30-second test'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Start 30-second test'));
+    await tester.pumpAndSettle();
+    state = 'RTSP_OPEN_FAILED';
+    await tester.tap(find.text('Refresh test result'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Could not open the RTSP stream. Check the selected camera, path, and camera device login.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets(
     'detected candidate fills endpoint but leaves credentials blank',
     (tester) async {

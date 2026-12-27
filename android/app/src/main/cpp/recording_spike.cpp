@@ -51,9 +51,15 @@ static int record(WriterHandle *handle, const char *url, const char *local_addr,
     av_dict_set(&opts, "allowed_media_types", "video", 0);
     av_dict_set(&opts, "timeout", "10000000", 0);
     handle->deadline_us = av_gettime_relative() + 10000000;
-    if (avformat_open_input(&input, url, nullptr, &opts) < 0) goto done;
+    if (avformat_open_input(&input, url, nullptr, &opts) < 0) {
+        result = -6; // No URL, address, credential or parser detail crosses JNI.
+        goto done;
+    }
     handle->deadline_us = av_gettime_relative() + 10000000;
-    if (avformat_find_stream_info(input, nullptr) < 0) goto done;
+    if (avformat_find_stream_info(input, nullptr) < 0) {
+        result = -7;
+        goto done;
+    }
     video_index = av_find_best_stream(input, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
     if (video_index < 0 || input->streams[video_index]->codecpar->codec_id != AV_CODEC_ID_H264) {
         result = -3;
@@ -92,6 +98,7 @@ static int record(WriterHandle *handle, const char *url, const char *local_addr,
         ++packets_written;
         if (av_gettime_relative() - first_packet_us >= int64_t(max_seconds) * 1000000) break;
     }
+    if (packets_written == 0 && !handle->cancelled.load()) result = -8;
     if (packets_written > 0 && av_write_trailer(output) >= 0) {
         result = handle->cancelled.load() ? -4 : 0;
     }
