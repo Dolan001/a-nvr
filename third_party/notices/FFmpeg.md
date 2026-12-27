@@ -13,7 +13,8 @@ NDK 28.2.13676358. The checked-in script holds the complete configure options an
 `scripts/ffmpeg/rtsp-bind-local-address.patch` for per-socket route binding
 and same-origin RTSP redirects.
 The build's `build/native/ffmpeg-arm64-build/config.mak` and generated
-`build/native/ffmpeg-arm64-build/config.h` record the effective configuration.
+`build/native/ffmpeg-arm64-build/config_components.h` record the effective
+components, including RTSP input, Matroska output and the local file protocol.
 Build output and source are ignored by Git; no downloaded executable binaries
 are accepted as a substitute for the source build.
 

@@ -44,10 +44,14 @@ cd "$build_root"
   --disable-avdevice --disable-avfilter \
   --disable-swscale --disable-swresample \
   --disable-everything --enable-network \
-  --enable-protocol=tcp --enable-protocol=udp \
+  --enable-protocol=tcp --enable-protocol=udp --enable-protocol=file \
   --enable-demuxer=rtsp --enable-muxer=matroska \
   --enable-parser=h264 \
   --enable-shared --disable-static --enable-pic
+if ! grep -q '^#define CONFIG_FILE_PROTOCOL 1$' config_components.h; then
+  echo 'FFmpeg file protocol is required for local MKV output' >&2
+  exit 1
+fi
 make -j4
 make install
 "$toolchain/llvm-readelf" -l "$install_root/lib/libavformat.so" > "$install_root/avformat-program-headers.txt"
