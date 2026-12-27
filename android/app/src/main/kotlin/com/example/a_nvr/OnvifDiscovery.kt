@@ -28,7 +28,8 @@ internal object OnvifDiscovery {
         val lock = wifi.createMulticastLock("A-NVR-ONVIF-probe")
         lock.setReferenceCounted(false)
         val candidates = LinkedHashSet<String>()
-        val message = """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Header><a:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</a:Action><a:MessageID>uuid:${UUID.randomUUID()}</a:MessageID><a:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</a:To></s:Header><s:Body><d:Probe><d:Types>tds:Device</d:Types></d:Probe></s:Body></s:Envelope>"""
+        val probeTypes = listOf("", "<d:Types>tds:Device</d:Types>",
+            "<d:Types>dn:NetworkVideoTransmitter</d:Types>")
         try {
             lock.acquire()
             DatagramSocket(null).use { socket ->
@@ -36,9 +37,12 @@ internal object OnvifDiscovery {
                 socket.bind(InetSocketAddress(0))
                 network.bindSocket(socket)
                 socket.soTimeout = 350
-                val bytes = message.toByteArray(StandardCharsets.UTF_8)
-                socket.send(DatagramPacket(bytes, bytes.size,
-                    InetAddress.getByName("239.255.255.250"), 3702))
+                val multicast = InetAddress.getByName("239.255.255.250")
+                for (types in probeTypes) {
+                    val message = """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:dn="http://www.onvif.org/ver10/network/wsdl"><s:Header><a:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</a:Action><a:MessageID>uuid:${UUID.randomUUID()}</a:MessageID><a:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</a:To></s:Header><s:Body><d:Probe>$types</d:Probe></s:Body></s:Envelope>"""
+                    val bytes = message.toByteArray(StandardCharsets.UTF_8)
+                    socket.send(DatagramPacket(bytes, bytes.size, multicast, 3702))
+                }
                 val deadline = android.os.SystemClock.elapsedRealtime() + 3500
                 var replies = 0
                 while (android.os.SystemClock.elapsedRealtime() < deadline && replies < 16) {

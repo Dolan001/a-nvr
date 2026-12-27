@@ -86,88 +86,134 @@ void main() {
     expect(find.text('private-test-value'), findsNothing);
   });
 
-  testWidgets('detected candidate fills endpoint but leaves credentials blank', (
+  testWidgets(
+    'detected candidate fills endpoint but leaves credentials blank',
+    (tester) async {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getPhaseZeroState') return 'IDLE';
+        if (call.method == 'discoverImouCandidates') {
+          return <Map<String, Object?>>[
+            {'host': '192.168.1.25', 'port': 8554},
+          ];
+        }
+        return null;
+      });
+      await tester.pumpWidget(const ANvrApp());
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.widgetWithText(TextField, 'Camera username'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Camera username'),
+        'previous-user',
+      );
+      await tester.scrollUntilVisible(
+        find.widgetWithText(TextField, 'Camera password'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Camera password'),
+        'previous-password',
+      );
+      await tester.scrollUntilVisible(
+        find.text('Detect Imou camera'),
+        -180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Detect Imou camera'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Found 1 possible endpoint.'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Camera endpoint 1'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Camera endpoint 1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Camera endpoint 1'), findsOneWidget);
+      expect(find.text('Found 1 possible endpoint.'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      final hostField = tester.widget<TextField>(
+        find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+      );
+      expect(hostField.controller?.text, '192.168.1.25');
+      final portField = tester.widget<TextField>(
+        find.widgetWithText(TextField, 'RTSP port'),
+      );
+      expect(portField.controller?.text, '8554');
+      await tester.scrollUntilVisible(
+        find.widgetWithText(TextField, 'RTSP path, beginning with /'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      final pathField = tester.widget<TextField>(
+        find.widgetWithText(TextField, 'RTSP path, beginning with /'),
+      );
+      expect(
+        pathField.controller?.text,
+        '/cam/realmonitor?channel=1&subtype=0',
+      );
+      await tester.scrollUntilVisible(
+        find.widgetWithText(TextField, 'Camera username'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      final userField = tester.widget<TextField>(
+        find.widgetWithText(TextField, 'Camera username'),
+      );
+      expect(userField.controller?.text, isEmpty);
+      await tester.scrollUntilVisible(
+        find.widgetWithText(TextField, 'Camera password'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      final passwordField = tester.widget<TextField>(
+        find.widgetWithText(TextField, 'Camera password'),
+      );
+      expect(passwordField.controller?.text, isEmpty);
+    },
+  );
+
+  testWidgets('two detected endpoints remain visible after choosing one', (
     tester,
   ) async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'getPhaseZeroState') return 'IDLE';
       if (call.method == 'discoverImouCandidates') {
         return <Map<String, Object?>>[
-          {'host': '192.168.1.25', 'port': 8554},
+          {'host': '192.168.1.25', 'port': 554},
+          {'host': '192.168.1.26', 'port': 8554},
         ];
       }
       return null;
     });
     await tester.pumpWidget(const ANvrApp());
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Detect Imou camera'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Found 2 possible endpoints.'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.widgetWithText(TextField, 'Camera username'),
+      find.text('Camera endpoint 2'),
       180,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Camera username'),
-      'previous-user',
-    );
+    await tester.tap(find.text('Camera endpoint 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Camera endpoint 1'), findsOneWidget);
+    expect(find.text('Camera endpoint 2'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.widgetWithText(TextField, 'Camera password'),
-      180,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Camera password'),
-      'previous-password',
-    );
-    await tester.scrollUntilVisible(
-      find.text('Detect Imou camera'),
+      find.text('Found 2 possible endpoints.'),
       -180,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.text('Detect Imou camera'));
-    await tester.pumpAndSettle();
-    expect(find.text('Select your camera candidate'), findsOneWidget);
-    await tester.tap(find.text('192.168.1.25:8554'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
-      180,
-      scrollable: find.byType(Scrollable).first,
-    );
-    final hostField = tester.widget<TextField>(
-      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
-    );
-    expect(hostField.controller?.text, '192.168.1.25');
-    final portField = tester.widget<TextField>(
-      find.widgetWithText(TextField, 'RTSP port'),
-    );
-    expect(portField.controller?.text, '8554');
-    await tester.scrollUntilVisible(
-      find.widgetWithText(TextField, 'RTSP path, beginning with /'),
-      180,
-      scrollable: find.byType(Scrollable).first,
-    );
-    final pathField = tester.widget<TextField>(
-      find.widgetWithText(TextField, 'RTSP path, beginning with /'),
-    );
-    expect(pathField.controller?.text, '/cam/realmonitor?channel=1&subtype=0');
-    await tester.scrollUntilVisible(
-      find.widgetWithText(TextField, 'Camera username'),
-      180,
-      scrollable: find.byType(Scrollable).first,
-    );
-    final userField = tester.widget<TextField>(
-      find.widgetWithText(TextField, 'Camera username'),
-    );
-    expect(userField.controller?.text, isEmpty);
-    await tester.scrollUntilVisible(
-      find.widgetWithText(TextField, 'Camera password'),
-      180,
-      scrollable: find.byType(Scrollable).first,
-    );
-    final passwordField = tester.widget<TextField>(
-      find.widgetWithText(TextField, 'Camera password'),
-    );
-    expect(passwordField.controller?.text, isEmpty);
+    expect(find.text('Found 2 possible endpoints.'), findsOneWidget);
   });
 
   testWidgets('empty local probe leaves camera address unfilled', (

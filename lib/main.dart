@@ -33,6 +33,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
   final _password = TextEditingController();
   String _state = 'IDLE';
   String _discoveryStatus = '';
+  List<({String host, int port})> _candidates = [];
+  ({String host, int port})? _selectedCandidate;
 
   @override
   void initState() {
@@ -92,7 +94,11 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
   }
 
   Future<void> _discoverImou() async {
-    setState(() => _discoveryStatus = 'Looking for local cameras on Wi-Fi…');
+    setState(() {
+      _discoveryStatus = 'Looking for local cameras on Wi-Fi…';
+      _candidates = [];
+      _selectedCandidate = null;
+    });
     try {
       final replies = await _channel.invokeListMethod<dynamic>(
         'discoverImouCandidates',
@@ -114,29 +120,11 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
         );
         return;
       }
-      final selected = await showDialog<({String host, int port})>(
-        context: context,
-        builder: (context) => SimpleDialog(
-          title: const Text('Select your camera candidate'),
-          children: [
-            for (final candidate in candidates)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, candidate),
-                child: Text('${candidate.host}:${candidate.port}'),
-              ),
-          ],
-        ),
-      );
-      if (!mounted || selected == null) return;
-      _host.text = selected.host;
-      _port.text = selected.port.toString();
-      _path.text = '/cam/realmonitor?channel=1&subtype=0';
-      _username.clear();
-      _password.clear();
-      setState(
-        () => _discoveryStatus =
-            'Endpoint filled. Confirm it is your Imou camera; an open port alone does not verify identity or RTSP support.',
-      );
+      setState(() {
+        _candidates = candidates;
+        _discoveryStatus =
+            'Choose an endpoint, then confirm the camera before entering credentials.';
+      });
     } on PlatformException catch (error) {
       if (mounted) {
         setState(
@@ -152,6 +140,19 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
     } on MissingPluginException {
       if (mounted) setState(() => _discoveryStatus = 'Discovery unavailable');
     }
+  }
+
+  void _selectCandidate(({String host, int port}) selected) {
+    _host.text = selected.host;
+    _port.text = selected.port.toString();
+    _path.text = '/cam/realmonitor?channel=1&subtype=0';
+    _username.clear();
+    _password.clear();
+    setState(() {
+      _selectedCandidate = selected;
+      _discoveryStatus =
+          'Endpoint filled. Confirm the camera identity and RTSP path before starting a test.';
+    });
   }
 
   @override
@@ -213,6 +214,22 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
             child: const Text('Detect Imou camera'),
           ),
           if (_discoveryStatus.isNotEmpty) Text(_discoveryStatus),
+          if (_candidates.isNotEmpty)
+            Text(
+              'Found ${_candidates.length} possible '
+              '${_candidates.length == 1 ? 'endpoint' : 'endpoints'}.',
+            ),
+          for (var index = 0; index < _candidates.length; index++)
+            ListTile(
+              title: Text('Camera endpoint ${index + 1}'),
+              subtitle: Text(
+                '${_candidates[index].host}:${_candidates[index].port}',
+              ),
+              trailing: _selectedCandidate == _candidates[index]
+                  ? const Icon(Icons.check)
+                  : const Icon(Icons.chevron_right),
+              onTap: () => _selectCandidate(_candidates[index]),
+            ),
           const SizedBox(height: 8),
           TextField(
             controller: _host,
