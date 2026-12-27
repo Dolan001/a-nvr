@@ -14,15 +14,30 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val discovering = AtomicBoolean(false)
     private val probing = AtomicBoolean(false)
+    private var stateChannel: MethodChannel? = null
+    private val stateListener: (String) -> Unit = { value ->
+        stateChannel?.invokeMethod("phaseZeroStateChanged", value)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
     }
 
+    override fun onResume() {
+        super.onResume()
+        PhaseZeroRecordingService.addStateListener(stateListener)
+    }
+
+    override fun onPause() {
+        PhaseZeroRecordingService.removeStateListener(stateListener)
+        super.onPause()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "a_nvr/phase0")
-            .setMethodCallHandler { call, result ->
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "a_nvr/phase0")
+        stateChannel = channel
+        channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getPhaseZeroEnvironment" -> result.success(mapOf(
                         "androidApi" to Build.VERSION.SDK_INT,
@@ -120,13 +135,13 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
                         try {
-                            PhaseZeroRecordingService.state.set("QUEUED")
+                            PhaseZeroRecordingService.publishState("QUEUED")
                             startForegroundService(Intent(this, PhaseZeroRecordingService::class.java)
                                 .setAction(PhaseZeroRecordingService.START))
                             result.success("QUEUED")
                         } catch (_: RuntimeException) {
                             PhaseZeroRecordingService.pending.set(null)
-                            PhaseZeroRecordingService.state.set("FGS_NOT_ALLOWED")
+                            PhaseZeroRecordingService.publishState("FGS_NOT_ALLOWED")
                             result.error("FGS_NOT_ALLOWED", "Android did not allow the capture service to start.", null)
                         }
                     }

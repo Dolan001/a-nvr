@@ -33,6 +33,27 @@ void main() {
     expect(pathField.controller?.text, '/cam/realmonitor?channel=1&subtype=0');
   });
 
+  testWidgets('visible state updates from native service without polling', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'RUNNING_UNVERIFIED';
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Capture state: RUNNING_UNVERIFIED'), findsOneWidget);
+    await messenger.handlePlatformMessage(
+      'a_nvr/phase0',
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('phaseZeroStateChanged', 'CONTAINER_METADATA_OK'),
+      ),
+      null,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Capture state: CONTAINER_METADATA_OK'), findsOneWidget);
+  });
+
   testWidgets('start sends credentials but does not display them', (
     tester,
   ) async {

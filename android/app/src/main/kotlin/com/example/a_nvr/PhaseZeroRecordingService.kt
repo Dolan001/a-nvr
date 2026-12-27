@@ -13,11 +13,14 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import java.net.Inet4Address
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.CopyOnWriteArraySet
 
 /** A single, bounded Phase 0 experiment. It never publishes a media file as healthy. */
 class PhaseZeroRecordingService : Service() {
@@ -31,6 +34,22 @@ class PhaseZeroRecordingService : Service() {
         private const val NOTIFICATION_ID = 1001
         val pending = AtomicReference<Request?>(null)
         val state = AtomicReference("IDLE")
+        private val stateListeners = CopyOnWriteArraySet<(String) -> Unit>()
+        private val mainHandler = Handler(Looper.getMainLooper())
+
+        fun publishState(value: String) {
+            state.set(value)
+            mainHandler.post { stateListeners.forEach { it(value) } }
+        }
+
+        fun addStateListener(listener: (String) -> Unit) {
+            stateListeners.add(listener)
+            mainHandler.post { if (stateListeners.contains(listener)) listener(state.get()) }
+        }
+
+        fun removeStateListener(listener: (String) -> Unit) {
+            stateListeners.remove(listener)
+        }
     }
 
     private var connectivity: ConnectivityManager? = null
@@ -47,13 +66,13 @@ class PhaseZeroRecordingService : Service() {
         if (intent?.action == STOP) {
             cancelled.set(true)
             synchronized(nativeLock) { if (handle != 0L) NativeWriter.cancel(handle) }
-            state.set("STOPPING")
+            publishState("STOPPING")
             if (worker == null) finish()
             return START_NOT_STICKY
         }
         val request = pending.getAndSet(null)
         if (intent?.action != START || request == null || worker != null) {
-            state.set("FAILED")
+            publishState("FAILED")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -68,7 +87,7 @@ class PhaseZeroRecordingService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
-            state.set("CONNECTING")
+            publishState("CONNECTING")
             val cm = getSystemService(ConnectivityManager::class.java)
             connectivity = cm
             val networkRequest = NetworkRequest.Builder()
@@ -83,7 +102,7 @@ class PhaseZeroRecordingService : Service() {
                         ?.firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
                         ?.hostAddress
                     if (localAddress == null) {
-                        state.set("NO_ROUTE")
+                        publishState("NO_ROUTE")
                         finish()
                         return
                     }
@@ -91,17 +110,17 @@ class PhaseZeroRecordingService : Service() {
                     worker?.start()
                 }
                 override fun onUnavailable() {
-                    state.set("NO_ROUTE")
+                    publishState("NO_ROUTE")
                     finish()
                 }
             }
             callback = networkCallback
             cm.requestNetwork(networkRequest, networkCallback, 10_000)
         } catch (_: SecurityException) {
-            state.set("PERMISSION_DENIED")
+            publishState("PERMISSION_DENIED")
             finish()
         } catch (_: RuntimeException) {
-            state.set("FAILED")
+            publishState("FAILED")
             finish()
         }
         return START_NOT_STICKY
@@ -113,7 +132,7 @@ class PhaseZeroRecordingService : Service() {
         wakeLock?.acquire(60_000)
         val directory = java.io.File(filesDir, "phase0")
         if (!directory.exists() && !directory.mkdirs()) {
-            state.set("STORAGE_ERROR")
+            publishState("STORAGE_ERROR")
             finish()
             return
         }
@@ -124,12 +143,12 @@ class PhaseZeroRecordingService : Service() {
         try {
             synchronized(nativeLock) { handle = NativeWriter.create() }
             if (cancelled.get()) {
-                state.set("STOPPED")
+                publishState("STOPPED")
                 return
             }
-            state.set("RUNNING_UNVERIFIED")
+            publishState("RUNNING_UNVERIFIED")
             val result = NativeWriter.run(handle, url, localAddress, output.absolutePath, 30)
-            state.set(when {
+            publishState(when {
                 cancelled.get() -> "STOPPED"
                 result == 0 && PhaseZeroClipProbe.check(output) -> "CONTAINER_METADATA_OK"
                 result == 0 -> "CONTAINER_PROBE_FAILED"
@@ -140,7 +159,7 @@ class PhaseZeroRecordingService : Service() {
                 else -> "CAPTURE_FAILED"
             })
         } catch (_: UnsatisfiedLinkError) {
-            state.set("NATIVE_UNAVAILABLE")
+            publishState("NATIVE_UNAVAILABLE")
         } finally {
             synchronized(nativeLock) {
                 if (handle != 0L) {

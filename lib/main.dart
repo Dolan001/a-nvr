@@ -41,7 +41,36 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
   @override
   void initState() {
     super.initState();
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'phaseZeroStateChanged' && call.arguments is String) {
+        _applyCaptureState(call.arguments as String);
+      }
+    });
     _refreshState();
+  }
+
+  void _applyCaptureState(String value) {
+    if (!mounted) return;
+    setState(() {
+      _state = value;
+      if (_testFeedback.isNotEmpty) {
+        _testFeedback = _state == 'CONTAINER_METADATA_OK'
+            ? 'Container metadata passed on this phone. The private clip still needs playback validation.'
+            : _state == 'CONTAINER_PROBE_FAILED'
+            ? 'A file was written, but the phone could not verify its video metadata.'
+            : _state == 'RTSP_OPEN_FAILED'
+            ? 'Could not open the RTSP stream. Check the selected camera, path, and camera device login.'
+            : _state == 'STREAM_INFO_FAILED'
+            ? 'RTSP opened, but video stream details were unavailable.'
+            : _state == 'NO_VIDEO_PACKETS'
+            ? 'RTSP opened, but no video packets were written.'
+            : _state == 'QUEUED' ||
+                  _state == 'CONNECTING' ||
+                  _state == 'RUNNING_UNVERIFIED'
+            ? 'Test request accepted. Capture state: $_state.'
+            : 'Capture state: $_state. No recording is confirmed.';
+      }
+    });
   }
 
   Future<Map<String, Object?>?> _readEnvironment() async {
@@ -59,28 +88,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
   Future<void> _refreshState() async {
     try {
       final state = await _channel.invokeMethod<String>('getPhaseZeroState');
-      if (mounted) {
-        setState(() {
-          _state = state ?? 'UNKNOWN';
-          if (_testFeedback.isNotEmpty) {
-            _testFeedback = _state == 'CONTAINER_METADATA_OK'
-                ? 'Container metadata passed on this phone. The private clip still needs playback validation.'
-                : _state == 'CONTAINER_PROBE_FAILED'
-                ? 'A file was written, but the phone could not verify its video metadata.'
-                : _state == 'RTSP_OPEN_FAILED'
-                ? 'Could not open the RTSP stream. Check the selected camera, path, and camera device login.'
-                : _state == 'STREAM_INFO_FAILED'
-                ? 'RTSP opened, but video stream details were unavailable.'
-                : _state == 'NO_VIDEO_PACKETS'
-                ? 'RTSP opened, but no video packets were written.'
-                : _state == 'QUEUED' ||
-                      _state == 'CONNECTING' ||
-                      _state == 'RUNNING_UNVERIFIED'
-                ? 'Test request accepted. Capture state: $_state.'
-                : 'Capture state: $_state. No recording is confirmed.';
-          }
-        });
-      }
+      _applyCaptureState(state ?? 'UNKNOWN');
     } on PlatformException {
       if (mounted) setState(() => _state = 'UNAVAILABLE');
     } on MissingPluginException {
@@ -236,6 +244,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
 
   @override
   void dispose() {
+    _channel.setMethodCallHandler(null);
     _host.dispose();
     _port.dispose();
     _path.dispose();

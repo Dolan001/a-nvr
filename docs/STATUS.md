@@ -125,6 +125,14 @@ The repeat Imou test reached the native writer and ended with `CLIP_PENDING_VALI
 | On-device metadata inspection | PASS (limited) | `PhaseZeroClipProbe.kt` uses Android `MediaExtractor` on the newest retained private `.part`, checks H.264 video track dimensions and two nonempty samples with nondecreasing timestamps, and reports only a fixed result. The S10e displayed `Newest private clip metadata passed on this phone. Playback remains unverified.` No media transfer, rename, deletion or full decode occurred. With two retained files, the check chooses newest by modification time (filename breaks ties); older file remains uninspected |
 | UI/service wording and tests | PASS (build and device check) | Pre-open `CAPTURING_UNVERIFIED` replaced by `RUNNING_UNVERIFIED`; the status cannot imply confirmed packets. UI can check newest private clip without reentering credentials. `flutter test`, exit 0, nine tests; `flutter analyze`, exit 0; offline arm64 Gradle `assembleDebug`, exit 0; S10e `adb install -r` and launch, exit 0. Final APK alignment check exit 0 |
 
+## Phase 0 visible state correction — 27 December 2026
+
+The owner saw `RUNNING_UNVERIFIED` after the test. On the connected S10e, the visible label still showed that prior state until `Refresh test result` was tapped; the actual service state then displayed `CONTAINER_METADATA_OK`. This was stale UI, not a new native capture failure. `RUNNING_UNVERIFIED` means the one-shot writer is active, before any clip is considered validated.
+
+| Check | Status | Evidence / remaining work |
+|---|---|---|
+| Native-to-visible-UI state updates | PASS (widget/build; live transition NOT RUN) | The service now publishes only fixed state codes to optional listeners; `MainActivity` attaches a listener while resumed and removes it on pause. Flutter receives an event and updates the state without polling. The started native service continues independently of the Activity or MethodChannel. `flutter test`, exit 0, ten tests including a native-to-Dart state event; `flutter analyze`, exit 0; offline arm64 Gradle `assembleDebug`, exit 0; S10e install/launch, exit 0; APK 16 KB zip alignment check, exit 0. A new camera test is needed to verify a physical `RUNNING_UNVERIFIED` to terminal-state transition while the screen stays open |
+
 Automatic approval review rejected an attempt to print and temporarily store the actual OmniNVR camera addresses for comparison, citing private-IP exposure. The safer count-only comparison above completed; no addresses were shared or committed.
 
 ### Router model evidence — 27 December 2026
