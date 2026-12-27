@@ -32,6 +32,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
   final _username = TextEditingController();
   final _password = TextEditingController();
   String _state = 'IDLE';
+  String _testFeedback = '';
   String _discoveryStatus = '';
   List<({String host, int port})> _candidates = [];
   ({String host, int port})? _selectedCandidate;
@@ -57,7 +58,20 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
   Future<void> _refreshState() async {
     try {
       final state = await _channel.invokeMethod<String>('getPhaseZeroState');
-      if (mounted) setState(() => _state = state ?? 'UNKNOWN');
+      if (mounted) {
+        setState(() {
+          _state = state ?? 'UNKNOWN';
+          if (_testFeedback.isNotEmpty) {
+            _testFeedback = _state == 'CLIP_PENDING_VALIDATION'
+                ? 'Test ended. The clip still needs validation.'
+                : _state == 'QUEUED' ||
+                      _state == 'CONNECTING' ||
+                      _state == 'CAPTURING_UNVERIFIED'
+                ? 'Test request accepted. Capture state: $_state.'
+                : 'Capture state: $_state. No recording is confirmed.';
+          }
+        });
+      }
     } on PlatformException {
       if (mounted) setState(() => _state = 'UNAVAILABLE');
     } on MissingPluginException {
@@ -66,6 +80,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
   }
 
   Future<void> _start() async {
+    setState(() => _testFeedback = 'Sending test request…');
     final args = <String, Object?>{
       'host': _host.text.trim(),
       'port': int.tryParse(_port.text.trim()) ?? 0,
@@ -76,11 +91,34 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
     try {
       await _channel.invokeMethod<String>('startPhaseZero', args);
       _password.clear();
+      if (mounted) {
+        setState(
+          () => _testFeedback =
+              'Test request accepted. Tap Refresh test result to check capture.',
+        );
+      }
       await _refreshState();
     } on PlatformException catch (error) {
-      if (mounted) setState(() => _state = error.code);
+      if (mounted) {
+        setState(() {
+          _state = error.code;
+          _testFeedback = switch (error.code) {
+            'INVALID_INPUT' =>
+              'Check the camera address, RTSP port, and path, then try again.',
+            'BUSY' => 'A test is already running. Refresh its result.',
+            'PERMISSION_DENIED' => 'Android notification permission is needed.',
+            'FGS_NOT_ALLOWED' => 'Android blocked the capture service.',
+            _ => 'Could not start test: ${error.code}.',
+          };
+        });
+      }
     } on MissingPluginException {
-      if (mounted) setState(() => _state = 'UNAVAILABLE');
+      if (mounted) {
+        setState(() {
+          _state = 'UNAVAILABLE';
+          _testFeedback = 'Native capture is unavailable.';
+        });
+      }
     }
   }
 
@@ -265,6 +303,12 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
           FilledButton(
             onPressed: _start,
             child: const Text('Start 30-second test'),
+          ),
+          if (_testFeedback.isNotEmpty)
+            Text(_testFeedback, key: const ValueKey('testFeedback')),
+          TextButton(
+            onPressed: _refreshState,
+            child: const Text('Refresh test result'),
           ),
           OutlinedButton(onPressed: _stop, child: const Text('Stop test')),
         ],

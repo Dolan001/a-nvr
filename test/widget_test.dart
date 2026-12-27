@@ -84,6 +84,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(captured?['password'], 'private-test-value');
     expect(find.text('private-test-value'), findsNothing);
+    expect(
+      find.text('Test request accepted. Capture state: QUEUED.'),
+      findsOneWidget,
+    );
+    expect(find.text('Refresh test result'), findsOneWidget);
+  });
+
+  testWidgets('start error is shown beside the button', (tester) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'startPhaseZero') {
+        throw PlatformException(code: 'INVALID_INPUT');
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Start 30-second test'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Start 30-second test'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Check the camera address, RTSP port, and path, then try again.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -134,6 +164,11 @@ void main() {
       await tester.tap(find.text('Camera endpoint 1'));
       await tester.pumpAndSettle();
       expect(find.text('Camera endpoint 1'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Found 1 possible endpoint.'),
+        -100,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Found 1 possible endpoint.'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.widgetWithText(TextField, 'Camera LAN IPv4 address'),

@@ -96,6 +96,16 @@ The owner reports both cameras powered and the Meari S1 Plus listed among router
 | Router administration reachability | FAIL (HTTP/HTTPS only) | The owner-supplied router address matched the S10e Wi-Fi default gateway and the phone's `/24`. An on-phone ping succeeded; TCP connect probes to ports 80 and 443 each failed. Router management access may be disabled, filtered or on another port; this result does not show camera LAN traffic failing. No router page contents or credentials were read |
 | Real capture and dual-camera gates | NOT RUN | No RTSP authentication, first keyframe, `.mkv.part` validation, route proof, background or two-camera capture test has passed |
 
+## Phase 0 Start feedback — 27 December 2026
+
+The owner reported that tapping `Start 30-second test` appeared to do nothing, while OmniNVR connected to the Imou camera again. A-NVR previously showed the state only above the long form and refreshed it only immediately after the asynchronous service request. The prior tap's native outcome is UNKNOWN; a private output-directory check found zero test files but does not identify the failure point. No camera credentials, addresses, raw logs or media were collected.
+
+| Check | Status | Evidence / remaining work |
+|---|---|---|
+| Visible Start feedback and manual result refresh | PASS (build and UI tests) | `lib/main.dart` now shows request acceptance or a sanitized error beside Start, with `Refresh test result` nearby. `test/widget_test.dart` covers accepted and rejected requests. `dart format`, exit 0; `flutter test`, exit 0, six tests; `flutter analyze`, exit 0 |
+| Updated arm64 APK on S10e | PASS (build/install only) | Offline Gradle `assembleDebug -Ptarget-platform=android-arm64`, exit 0; `adb install -r`, exit 0; `am start`, exit 0. Sanitized UI inspection showed `Capture state: IDLE` on the installed app. The new Refresh control is below the current visible viewport, so physical interaction with it is pending |
+| Imou capture after feedback update | NOT RUN | Owner must reselect the candidate and enter camera credentials on the phone. A-NVR still has no validated RTSP media, socket-route or background result |
+
 Automatic approval review rejected an attempt to print and temporarily store the actual OmniNVR camera addresses for comparison, citing private-IP exposure. The safer count-only comparison above completed; no addresses were shared or committed.
 
 ### Router model evidence — 27 December 2026
