@@ -92,9 +92,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
   }
 
   Future<void> _discoverImou() async {
-    setState(
-      () => _discoveryStatus = 'Looking for ONVIF and RTSP services on Wi-Fi…',
-    );
+    setState(() => _discoveryStatus = 'Looking for local cameras on Wi-Fi…');
     try {
       final replies = await _channel.invokeListMethod<dynamic>(
         'discoverImouCandidates',
@@ -112,7 +110,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
       if (candidates.isEmpty) {
         setState(
           () => _discoveryStatus =
-              'No ONVIF or RTSP service replied. Check the router’s connected devices list.',
+              'No camera endpoint found on local RTSP ports. Check the router’s connected devices list.',
         );
         return;
       }
@@ -133,9 +131,11 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
       _host.text = selected.host;
       _port.text = selected.port.toString();
       _path.text = '/cam/realmonitor?channel=1&subtype=0';
+      _username.clear();
+      _password.clear();
       setState(
         () => _discoveryStatus =
-            'Candidate filled. Confirm it is your Imou camera; the RTSP path may differ by firmware.',
+            'Endpoint filled. Confirm it is your Imou camera; an open port alone does not verify identity or RTSP support.',
       );
     } on PlatformException catch (error) {
       if (mounted) {
@@ -229,7 +229,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
             controller: _path,
             decoration: const InputDecoration(
               labelText: 'RTSP path, beginning with /',
-              helperText: 'Imou candidate path; check camera settings if it fails.',
+              helperText:
+                  'Imou candidate path; check camera settings if it fails.',
             ),
           ),
           TextField(

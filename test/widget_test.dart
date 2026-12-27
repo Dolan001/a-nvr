@@ -86,7 +86,7 @@ void main() {
     expect(find.text('private-test-value'), findsNothing);
   });
 
-  testWidgets('ONVIF candidate fills address only after selection', (
+  testWidgets('detected candidate fills endpoint but leaves credentials blank', (
     tester,
   ) async {
     messenger.setMockMethodCallHandler(channel, (call) async {
@@ -100,6 +100,29 @@ void main() {
     });
     await tester.pumpWidget(const ANvrApp());
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera username'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Camera username'),
+      'previous-user',
+    );
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera password'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Camera password'),
+      'previous-password',
+    );
+    await tester.scrollUntilVisible(
+      find.text('Detect Imou camera'),
+      -180,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Detect Imou camera'));
     await tester.pumpAndSettle();
     expect(find.text('Select your camera candidate'), findsOneWidget);
@@ -136,5 +159,41 @@ void main() {
       find.widgetWithText(TextField, 'Camera username'),
     );
     expect(userField.controller?.text, isEmpty);
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera password'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final passwordField = tester.widget<TextField>(
+      find.widgetWithText(TextField, 'Camera password'),
+    );
+    expect(passwordField.controller?.text, isEmpty);
+  });
+
+  testWidgets('empty local probe leaves camera address unfilled', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'discoverImouCandidates') return <Object>[];
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Detect Imou camera'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('No camera endpoint found on local RTSP ports'),
+      findsOneWidget,
+    );
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final field = tester.widget<TextField>(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+    );
+    expect(field.controller?.text, isEmpty);
   });
 }

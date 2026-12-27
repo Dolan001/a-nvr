@@ -37,7 +37,8 @@ class MainActivity : FlutterActivity() {
                             val candidates = try {
                                 val onvif = OnvifDiscovery.findCandidates(applicationContext)
                                     .map { NsdRtspDiscovery.Candidate(it, 554) }
-                                (onvif + NsdRtspDiscovery.findCandidates(applicationContext))
+                                (onvif + NsdRtspDiscovery.findCandidates(applicationContext) +
+                                    LanRtspDiscovery.findCandidates(applicationContext))
                                     .distinctBy { it.address to it.port }
                                     .take(16)
                             } catch (error: OnvifDiscovery.DiscoveryException) {
