@@ -5,7 +5,7 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 
 | Phase | Status | Evidence |
 |---|---|---|
-| 0 | BLOCKED | Arm64 writer APK builds and installs; real RTSP capture, route and physical gates remain NOT RUN |
+| 0 | BLOCKED | Imou test wrote private `.mkv.part` files and newest clip passed on-phone metadata check; playback, native route and physical background/dual-camera gates remain unverified |
 | 1 | NOT RUN | pending |
 | 2 | NOT RUN | pending |
 | 3 | NOT RUN | pending |
@@ -13,7 +13,7 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 | 5–6 | DEFERRED | optional |
 
 ## Current next action
-Phase 0 only. Test the compiled JNI remux spike and started native foreground service with an authorized camera; verify actual socket route, playable MKV, cancellation, screen lock and recovery. The one-shot service leaves `.mkv.part` unvalidated and does not claim completed recordings. Do not proceed to production UI until the gate has evidence.
+Phase 0 only. Keep the private Imou `.mkv.part` files untrusted; verify full decode/playback on the phone, actual native socket route, cancellation, screen lock and recovery. Then test the second camera and required concurrent/event/network gates. The one-shot service does not publish completed recordings. Do not proceed to production UI until the gate has evidence.
 
 ## Phase 0 evidence — 26 December 2026
 
@@ -112,6 +112,18 @@ The owner then started the test on S10e. The visible state reached `CONNECTING`;
 |---|---|---|
 | First owner-entered capture attempt | FAIL | S10e A-NVR UI showed `CONNECTING`, then `CAPTURE_FAILED` on manual refresh. Private output file count: 0. No validated clip or socket-route evidence |
 | Sanitized native failure stages | PASS (build and UI tests) | `recording_spike.cpp` now returns distinct integer outcomes for RTSP open failure, stream-info failure and no video packets written. The service exposes only fixed state codes; the UI explains them without forwarding URL, address, credentials or native parser logs. `flutter test`, exit 0, seven tests; `flutter analyze`, exit 0; offline arm64 Gradle `assembleDebug`, exit 0; `zipalign -c -P 16 -v 4`, exit 0, verification successful; `adb install -r` and `am start`, both exit 0. A repeat camera test is pending |
+
+## Phase 0 first private clip — 27 December 2026
+
+The repeat Imou test reached the native writer and ended with `CLIP_PENDING_VALIDATION`. A-NVR retained two private `.mkv.part` files (about 8.2 and 8.3 MB); neither was renamed, deleted, copied to Git, or published. The `CAPTURING_UNVERIFIED` state in that build was set before native RTSP open, so it did not itself prove video arrival; it is replaced by `RUNNING_UNVERIFIED` in the next APK. The nonzero file sizes plus the completed writer result are evidence of written bytes, not proof of full playback or background reliability.
+
+| Check | Status | Evidence / remaining work |
+|---|---|---|
+| FFmpeg local file output | PASS (build and device write) | The earlier minimal build had `CONFIG_FILE_PROTOCOL 0`, explaining why `avio_open` could not create a file. `scripts/ffmpeg/build-android-arm64.sh` now enables `file` and checks `CONFIG_FILE_PROTOCOL 1`; pinned FFmpeg 9.1 rebuild exit 0. RTSP demuxer and Matroska muxer remain enabled; libavformat ELF LOAD alignment remains `0x4000`. Packaged libavformat SHA-256 matched rebuilt library; offline arm64 Gradle `assembleDebug`, exit 0; APK `zipalign -c -P 16 -v 4`, exit 0 |
+| Bounded owner-entered Imou test | PASS (write only) | S10e service ended in `CLIP_PENDING_VALIDATION`; private directory contained two retained `.mkv.part` files, both nonzero (about 8.2 and 8.3 MB). No file is marked healthy. Duration, actual native socket route, full decode/playback, screen-lock behavior and recovery remain NOT RUN |
+| Host clip inspection | BLOCKED | Automatic approval review rejected USB transfer of private camera footage from S10e to development computer for `ffprobe`, because that sensitive movement was not specifically authorized. No clip was transferred. A local host `ffprobe` was built from pinned source for diagnostics but never run on camera media; initial `make ffmpeg ffprobe` exited 2 because ffmpeg target was unavailable, subsequent `make ffprobe` exited 0. Host playback check NOT RUN |
+| On-device metadata inspection | PASS (limited) | `PhaseZeroClipProbe.kt` uses Android `MediaExtractor` on the newest retained private `.part`, checks H.264 video track dimensions and two nonempty samples with nondecreasing timestamps, and reports only a fixed result. The S10e displayed `Newest private clip metadata passed on this phone. Playback remains unverified.` No media transfer, rename, deletion or full decode occurred. With two retained files, the check chooses newest by modification time (filename breaks ties); older file remains uninspected |
+| UI/service wording and tests | PASS (build and device check) | Pre-open `CAPTURING_UNVERIFIED` replaced by `RUNNING_UNVERIFIED`; the status cannot imply confirmed packets. UI can check newest private clip without reentering credentials. `flutter test`, exit 0, nine tests; `flutter analyze`, exit 0; offline arm64 Gradle `assembleDebug`, exit 0; S10e `adb install -r` and launch, exit 0. Final APK alignment check exit 0 |
 
 Automatic approval review rejected an attempt to print and temporarily store the actual OmniNVR camera addresses for comparison, citing private-IP exposure. The safer count-only comparison above completed; no addresses were shared or committed.
 

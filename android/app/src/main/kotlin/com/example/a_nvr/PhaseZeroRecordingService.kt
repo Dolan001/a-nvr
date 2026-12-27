@@ -127,11 +127,12 @@ class PhaseZeroRecordingService : Service() {
                 state.set("STOPPED")
                 return
             }
-            state.set("CAPTURING_UNVERIFIED")
+            state.set("RUNNING_UNVERIFIED")
             val result = NativeWriter.run(handle, url, localAddress, output.absolutePath, 30)
             state.set(when {
                 cancelled.get() -> "STOPPED"
-                result == 0 -> "CLIP_PENDING_VALIDATION"
+                result == 0 && PhaseZeroClipProbe.check(output) -> "CONTAINER_METADATA_OK"
+                result == 0 -> "CONTAINER_PROBE_FAILED"
                 result == -3 -> "UNSUPPORTED_CODEC"
                 result == -6 -> "RTSP_OPEN_FAILED"
                 result == -7 -> "STREAM_INFO_FAILED"

@@ -13,6 +13,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val discovering = AtomicBoolean(false)
+    private val probing = AtomicBoolean(false)
     override fun onCreate(savedInstanceState: Bundle?) {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
@@ -28,6 +29,33 @@ class MainActivity : FlutterActivity() {
                         "ffmpegLoaded" to loadFfmpegLibraries(),
                     ))
                     "getPhaseZeroState" -> result.success(PhaseZeroRecordingService.state.get())
+                    "probeExistingPhaseZeroClip" -> {
+                        val current = PhaseZeroRecordingService.state.get()
+                        if (current in setOf("QUEUED", "CONNECTING", "RUNNING_UNVERIFIED", "STOPPING") ||
+                            !probing.compareAndSet(false, true)) {
+                            result.error("BUSY", "A test or clip check is active.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val outcome = try {
+                                val files = java.io.File(filesDir, "phase0").listFiles()
+                                    ?.filter { it.isFile &&
+                                        it.name.matches(Regex("[0-9a-f-]{36}\\.mkv\\.part")) }
+                                    ?: emptyList()
+                                val newest = files.maxWithOrNull(
+                                    compareBy<java.io.File> { it.lastModified() }.thenBy { it.name })
+                                if (newest == null) "NO_PENDING_CLIP" else
+                                    if (PhaseZeroClipProbe.check(newest))
+                                        "CONTAINER_METADATA_OK" else "CONTAINER_PROBE_FAILED"
+                            } catch (_: Exception) {
+                                "CONTAINER_PROBE_FAILED"
+                            }
+                            runOnUiThread {
+                                probing.set(false)
+                                result.success(outcome)
+                            }
+                        }, "a-nvr-private-clip-probe").start()
+                    }
                     "discoverImouCandidates" -> {
                         if (!discovering.compareAndSet(false, true)) {
                             result.error("BUSY", "Discovery already running.", null)
@@ -82,7 +110,7 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
                         val current = PhaseZeroRecordingService.state.get()
-                        if (current in setOf("QUEUED", "CONNECTING", "CAPTURING_UNVERIFIED", "STOPPING")) {
+                        if (current in setOf("QUEUED", "CONNECTING", "RUNNING_UNVERIFIED", "STOPPING")) {
                             result.error("BUSY", "A capture test is already active.", null)
                             return@setMethodCallHandler
                         }

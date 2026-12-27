@@ -145,6 +145,62 @@ void main() {
     );
   });
 
+  testWidgets('container check does not claim playback or healthy recording', (
+    tester,
+  ) async {
+    var state = 'RUNNING_UNVERIFIED';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return state;
+      if (call.method == 'startPhaseZero') return 'QUEUED';
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Start 30-second test'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Start 30-second test'));
+    await tester.pumpAndSettle();
+    state = 'CONTAINER_METADATA_OK';
+    await tester.tap(find.text('Refresh test result'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Container metadata passed on this phone. The private clip still needs playback validation.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('existing private clip check reports metadata only', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'probeExistingPhaseZeroClip') {
+        return 'CONTAINER_METADATA_OK';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Check newest private clip'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Check newest private clip'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Newest private clip metadata passed on this phone. Playback remains unverified.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets(
     'detected candidate fills endpoint but leaves credentials blank',
     (tester) async {
@@ -177,11 +233,15 @@ void main() {
         find.widgetWithText(TextField, 'Camera password'),
         'previous-password',
       );
+      tester.testTextInput.hide();
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text('Detect Imou camera'),
         -180,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.text('Detect Imou camera'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Detect Imou camera'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Found 1 possible endpoint.'), findsOneWidget);
@@ -270,7 +330,17 @@ void main() {
     );
     await tester.tap(find.text('Camera endpoint 2'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Camera endpoint 1'),
+      -100,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Camera endpoint 1'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Camera endpoint 2'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Camera endpoint 2'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Found 2 possible endpoints.'),

@@ -33,6 +33,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
   final _password = TextEditingController();
   String _state = 'IDLE';
   String _testFeedback = '';
+  String _clipProbeFeedback = '';
   String _discoveryStatus = '';
   List<({String host, int port})> _candidates = [];
   ({String host, int port})? _selectedCandidate;
@@ -62,8 +63,10 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
         setState(() {
           _state = state ?? 'UNKNOWN';
           if (_testFeedback.isNotEmpty) {
-            _testFeedback = _state == 'CLIP_PENDING_VALIDATION'
-                ? 'Test ended. The clip still needs validation.'
+            _testFeedback = _state == 'CONTAINER_METADATA_OK'
+                ? 'Container metadata passed on this phone. The private clip still needs playback validation.'
+                : _state == 'CONTAINER_PROBE_FAILED'
+                ? 'A file was written, but the phone could not verify its video metadata.'
                 : _state == 'RTSP_OPEN_FAILED'
                 ? 'Could not open the RTSP stream. Check the selected camera, path, and camera device login.'
                 : _state == 'STREAM_INFO_FAILED'
@@ -72,7 +75,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
                 ? 'RTSP opened, but no video packets were written.'
                 : _state == 'QUEUED' ||
                       _state == 'CONNECTING' ||
-                      _state == 'CAPTURING_UNVERIFIED'
+                      _state == 'RUNNING_UNVERIFIED'
                 ? 'Test request accepted. Capture state: $_state.'
                 : 'Capture state: $_state. No recording is confirmed.';
           }
@@ -134,6 +137,38 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
       await _refreshState();
     } on PlatformException catch (error) {
       if (mounted) setState(() => _state = error.code);
+    }
+  }
+
+  Future<void> _probeExistingClip() async {
+    setState(() => _clipProbeFeedback = 'Checking private clip on this phone…');
+    try {
+      final outcome = await _channel.invokeMethod<String>(
+        'probeExistingPhaseZeroClip',
+      );
+      if (!mounted) return;
+      setState(() {
+        _clipProbeFeedback = switch (outcome) {
+          'CONTAINER_METADATA_OK' =>
+            'Newest private clip metadata passed on this phone. Playback remains unverified.',
+          'CONTAINER_PROBE_FAILED' =>
+            'The phone could not verify the newest private clip metadata.',
+          'NO_PENDING_CLIP' => 'No private test clip was found.',
+          _ => 'Clip check unavailable.',
+        };
+      });
+    } on PlatformException catch (error) {
+      if (mounted) {
+        setState(
+          () => _clipProbeFeedback = error.code == 'BUSY'
+              ? 'Wait for the active test to finish before checking its clip.'
+              : 'Clip check unavailable.',
+        );
+      }
+    } on MissingPluginException {
+      if (mounted) {
+        setState(() => _clipProbeFeedback = 'Clip check unavailable.');
+      }
     }
   }
 
@@ -316,6 +351,11 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
             onPressed: _refreshState,
             child: const Text('Refresh test result'),
           ),
+          TextButton(
+            onPressed: _probeExistingClip,
+            child: const Text('Check newest private clip'),
+          ),
+          if (_clipProbeFeedback.isNotEmpty) Text(_clipProbeFeedback),
           OutlinedButton(onPressed: _stop, child: const Text('Stop test')),
         ],
       ),
