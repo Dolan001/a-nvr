@@ -5,7 +5,7 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 
 | Phase | Status | Evidence |
 |---|---|---|
-| 0 | BLOCKED | Fresh S10e tests passed bounded capture, route source check, metadata and owner-observed visual playback, including one short locked-screen run. Exact camera identity, long background/event/dual-camera/offline gates remain unverified |
+| 0 | BLOCKED | Owner identified the played Imou view; fresh S10e tests passed bounded capture, route source check, metadata, visual playback, short locked-screen capture and explicit Stop. Long background/event/dual-camera/offline gates remain unverified |
 | 1 | NOT RUN | pending |
 | 2 | NOT RUN | pending |
 | 3 | NOT RUN | pending |
@@ -13,7 +13,9 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 | 5–6 | DEFERRED | optional |
 
 ## Current next action
-Phase 0 only. Keep the private `.mkv.part` files untrusted; fresh clips passed bounded native capture, socket source check, metadata and owner-observed visual playback on the S10e, including one short locked-screen capture. Seeking remains unverified. Next verify cancellation, task swipe and recovery, then the second camera and required concurrent/event/network gates. The one-shot service does not publish completed recordings. Do not proceed to production UI until the gate has evidence.
+Phase 0 only. Keep the private `.mkv.part` files untrusted; fresh clips passed bounded native capture, socket source check, metadata and owner-observed visual playback on the S10e, including one short locked-screen capture. Explicit Stop passed; seeking remains unverified. Next verify task swipe and interrupted-process recovery, then the second camera and required concurrent/event/network gates. The one-shot service does not publish completed recordings. Do not proceed to production UI until the gate has evidence.
+
+The owner confirmed the video played in A-NVR was the Imou Ranger 2 view. This is owner-observed identity evidence for that endpoint, not an authenticated device-identity handshake or proof of Meari capability.
 
 ## Phase 0 evidence — 26 December 2026
 
@@ -175,6 +177,17 @@ The owner started another capture for a background check at about 11:58 local ti
 The owner completed that immediate-lock test at about 12:00 local time and confirmed the S10e stayed locked for 45 seconds. During the run, `dumpsys power` reported `mWakefulness=Dozing` while Android still reported `PhaseZeroRecordingService` as an active foreground service (about 26 seconds after its start). Its newest private `.mkv.part` was 6,291,456 bytes at that observation; after the service stopped, the phone was still Dozing, the file was 7,860,838 bytes, and the fixed native state read `CONTAINER_METADATA_OK` (temporary Java debugger tool exit 0; port removed). The owner opened this newest clip and reported visible playback to completion; a separate allowlisted debugger check observed `Playback started` then `Playback completed` (both Java tool calls exit 0; port removed). This is PASS for bounded Phase 0 locked-screen capture, metadata and visual playback on this S10e/Wi-Fi path. Task swipe, longer unattended recording, no-WAN/manual hotspot, event capture and dual-camera background tests remain NOT RUN; no general background reliability claim is made.
 
 Automatic approval review rejected an attempt to print and temporarily store the actual OmniNVR camera addresses for comparison, citing private-IP exposure. The safer count-only comparison above completed; no addresses were shared or committed.
+
+## Phase 0 Stop and fixed-state recovery increment — 28 December 2026
+
+| Check | Status | Evidence / remaining work |
+|---|---|---|
+| Fixed state policy and private journal | PASS (unit/build/device inspection) | `PhaseZeroStatePolicy` maps unfinished states after process restart to `INTERRUPTED` and preserves terminal results. The service stores only a fixed state code in app-private preferences; S10e inspection showed `IDLE` after install and `STOPPED` after the owner test, with no endpoint or credential. Pure Java policy assertions compiled and ran, both exit 0; Flutter widget tests 16/16, exit 0; offline arm64 Gradle `assembleDebug`, exit 0; 16 KB APK alignment check exit 0; S10e install/launch exit 0. Physical process death during active capture NOT RUN |
+| Stop before worker and duplicate Start guard | PASS (code/build; early race injection NOT RUN) | Stop now clears pending work and reaches `STOPPED` when no worker exists. A repeated Start without a new request leaves an active test alone. Unexpected service destruction maps transient state to `INTERRUPTED`. Kotlin and Java APK compile exit 0; direct race injection still pending |
+| Real Imou Stop while writing | PASS (bounded Phase 0 test) | Owner tapped Stop shortly after Start and reported `STOPPED`. During run Android showed the foreground service and private journal `RUNNING_UNVERIFIED`; afterward no A-NVR service remained, journal held `STOPPED`, and the newest app-private output was a 1,166,972-byte `.mkv.part`. It was not renamed, published or copied to the host. This does not verify every native cancellation race |
+| Force-stop after completed Stop | PASS (limited lifecycle) | `adb shell am force-stop com.example.a_nvr`, exit 0, left no app process or capture service. Reopening MainActivity, exit 0, restored private fixed result `STOPPED` and did not start a service. This tests explicit stop behavior after an already stopped run, not active-recording process death |
+
+The Imou identity for the played test clip is owner-confirmed visually. The Phase 0 spike still supports only one bounded 30-second camera test; dual ingest, camera-native event feed, manual hotspot and long unattended background tests remain open.
 
 ### Router model evidence — 27 December 2026
 

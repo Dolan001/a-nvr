@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
@@ -34,11 +35,24 @@ class PhaseZeroRecordingService : Service() {
         private const val NOTIFICATION_ID = 1001
         val pending = AtomicReference<Request?>(null)
         val state = AtomicReference("IDLE")
+        private var statePrefs: SharedPreferences? = null
         private val stateListeners = CopyOnWriteArraySet<(String) -> Unit>()
         private val mainHandler = Handler(Looper.getMainLooper())
 
+        @Synchronized
+        fun initializeState(context: Context) {
+            if (statePrefs != null) return
+            val prefs = context.applicationContext.getSharedPreferences("phase0_state", Context.MODE_PRIVATE)
+            val saved = prefs.getString("state", null)
+            val restored = PhaseZeroStatePolicy.afterProcessRestart(saved)
+            state.set(restored)
+            statePrefs = prefs
+            if (restored != saved) prefs.edit().putString("state", restored).apply()
+        }
+
         fun publishState(value: String) {
             state.set(value)
+            statePrefs?.edit()?.putString("state", value)?.apply()
             mainHandler.post { stateListeners.forEach { it(value) } }
         }
 
@@ -59,18 +73,33 @@ class PhaseZeroRecordingService : Service() {
     @Volatile private var handle = 0L
     private val nativeLock = Any()
     private val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val explicitStop = java.util.concurrent.atomic.AtomicBoolean(false)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        initializeState(this)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) {
+            explicitStop.set(true)
             cancelled.set(true)
+            pending.set(null)
             synchronized(nativeLock) { if (handle != 0L) NativeWriter.cancel(handle) }
             publishState("STOPPING")
-            if (worker == null) finish()
+            if (worker == null) {
+                publishState("STOPPED")
+                finish()
+            }
             return START_NOT_STICKY
         }
         val request = pending.getAndSet(null)
+        if (intent?.action == START && request == null &&
+            (worker != null || PhaseZeroStatePolicy.isTransient(state.get()))) {
+            return START_NOT_STICKY
+        }
         if (intent?.action != START || request == null || worker != null) {
             publishState("FAILED")
             stopSelf()
@@ -149,7 +178,7 @@ class PhaseZeroRecordingService : Service() {
             publishState("RUNNING_UNVERIFIED")
             val result = NativeWriter.run(handle, url, localAddress, output.absolutePath, 30)
             publishState(when {
-                cancelled.get() -> "STOPPED"
+                cancelled.get() -> if (explicitStop.get()) "STOPPED" else "INTERRUPTED"
                 result == 0 && PhaseZeroClipProbe.check(output) -> "CONTAINER_METADATA_OK"
                 result == 0 -> "CONTAINER_PROBE_FAILED"
                 result == -3 -> "UNSUPPORTED_CODEC"
@@ -162,11 +191,13 @@ class PhaseZeroRecordingService : Service() {
         } catch (_: UnsatisfiedLinkError) {
             publishState("NATIVE_UNAVAILABLE")
         } catch (_: Exception) {
-            publishState("CAPTURE_FAILED")
+            publishState(when {
+                explicitStop.get() -> "STOPPED"
+                cancelled.get() -> "INTERRUPTED"
+                else -> "CAPTURE_FAILED"
+            })
         } finally {
-            if (state.get() in setOf("QUEUED", "CONNECTING", "RUNNING_UNVERIFIED", "STOPPING")) {
-                publishState(if (cancelled.get()) "STOPPED" else "CAPTURE_FAILED")
-            }
+            publishState(PhaseZeroStatePolicy.afterWorkerExit(state.get(), explicitStop.get()))
             synchronized(nativeLock) {
                 if (handle != 0L) {
                     NativeWriter.destroy(handle)
@@ -207,6 +238,7 @@ class PhaseZeroRecordingService : Service() {
     override fun onDestroy() {
         cancelled.set(true)
         synchronized(nativeLock) { if (handle != 0L) NativeWriter.cancel(handle) }
+        publishState(PhaseZeroStatePolicy.afterWorkerExit(state.get(), explicitStop.get()))
         callback?.let { try { connectivity?.unregisterNetworkCallback(it) } catch (_: RuntimeException) { } }
         wakeLock?.let { if (it.isHeld) it.release() }
         super.onDestroy()

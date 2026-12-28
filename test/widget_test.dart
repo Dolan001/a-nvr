@@ -75,6 +75,19 @@ void main() {
     expect(find.text('Capture state: CONTAINER_METADATA_OK'), findsOneWidget);
   });
 
+  testWidgets('interrupted native test is not shown as a completed clip', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'INTERRUPTED';
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Capture state: INTERRUPTED'), findsOneWidget);
+    expect(find.text('Recording unverified'), findsOneWidget);
+  });
+
   testWidgets('manual refresh confirms an unchanged native state', (tester) async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'getPhaseZeroState') return 'RUNNING_UNVERIFIED';
