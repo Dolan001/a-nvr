@@ -33,6 +33,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   final _username = TextEditingController();
   final _password = TextEditingController();
   String _routeMode = 'WIFI_LAN';
+  int _durationSeconds = 30;
   String _state = 'IDLE';
   String _testFeedback = '';
   String _refreshFeedback = '';
@@ -79,7 +80,11 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             : _state == 'NO_VIDEO_PACKETS'
             ? 'RTSP opened, but no video packets were written.'
             : _state == 'SHORT_CAPTURE'
-            ? 'The stream ended before the 30-second test had enough video. The partial file remains unverified.'
+            ? 'The stream ended before the selected test had enough video. The partial file remains unverified.'
+            : _state == 'FILE_LIMIT_REACHED'
+            ? 'The 768 MiB test file limit was reached. The partial file remains unverified.'
+            : _state == 'STORAGE_LOW'
+            ? 'The test stopped to preserve at least 1 GiB of free space. The partial file remains unverified.'
             : _state == 'HOTSPOT_ROUTE_UNAVAILABLE'
             ? 'No unique local hotspot route was found for this camera. Check that the phone hotspot is on, mobile data is off, and the camera joined it.'
             : _state == 'INTERRUPTED'
@@ -142,6 +147,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
       'username': _username.text,
       'password': _password.text,
       'routeMode': _routeMode,
+      'durationSeconds': _durationSeconds,
     };
     try {
       await _channel.invokeMethod<String>('startPhaseZero', args);
@@ -509,7 +515,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
           const Text('Recording unverified'),
           const SizedBox(height: 8),
           const Text(
-            'One 30-second camera test writes a private .mkv.part file. '
+            'A bounded camera test writes a private .mkv.part file. '
             'The app does not yet validate or publish clips as recordings.',
           ),
           const SizedBox(height: 16),
@@ -539,7 +545,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             ),
           if (_state == 'RUNNING_UNVERIFIED')
             const Text(
-              'Test in progress; no clip result yet. Motion alerts from other camera apps do not control this 30-second test.',
+              'Test in progress; no clip result yet. Motion alerts from other camera apps do not control this test.',
             ),
           TextButton(
             onPressed: () => _refreshState(showFeedback: true),
@@ -630,6 +636,24 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               'Enable the hotspot in Android Settings and join the camera to it first. A-NVR does not start or configure the hotspot.',
             ),
           const SizedBox(height: 16),
+          DropdownButtonFormField<int>(
+            initialValue: _durationSeconds,
+            decoration: const InputDecoration(
+              labelText: 'Recording test length',
+            ),
+            items: const [
+              DropdownMenuItem(value: 30, child: Text('30 seconds')),
+              DropdownMenuItem(value: 300, child: Text('5 minutes')),
+              DropdownMenuItem(value: 1800, child: Text('30 minutes')),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => _durationSeconds = value);
+            },
+          ),
+          const Text(
+            'Private test file limit: 768 MiB; at least 1 GiB free space is reserved.',
+          ),
+          const SizedBox(height: 8),
           OutlinedButton(
             onPressed: _startLive,
             child: const Text('Test 60-second live view'),
@@ -638,7 +662,13 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
           const SizedBox(height: 8),
           FilledButton(
             onPressed: _start,
-            child: const Text('Start 30-second test'),
+            child: Text(
+              'Start ${_durationSeconds == 30
+                  ? '30-second'
+                  : _durationSeconds == 300
+                  ? '5-minute'
+                  : '30-minute'} test',
+            ),
           ),
           if (_testFeedback.isNotEmpty)
             Text(_testFeedback, key: const ValueKey('testFeedback')),

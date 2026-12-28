@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.StatFs
 import java.net.Inet4Address
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -27,7 +28,8 @@ import java.util.concurrent.CopyOnWriteArraySet
 /** A single, bounded Phase 0 experiment. It never publishes a media file as healthy. */
 class PhaseZeroRecordingService : Service() {
     data class Request(val host: String, val port: Int, val path: String,
-                       val username: String, val password: String, val routeMode: String)
+                       val username: String, val password: String, val routeMode: String,
+                       val durationSeconds: Int)
 
     companion object {
         const val START = "com.example.a_nvr.PHASE0_START"
@@ -185,9 +187,21 @@ class PhaseZeroRecordingService : Service() {
     private fun runWriter(request: Request, localAddress: String) {
         val power = getSystemService(PowerManager::class.java)
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "A-NVR:phase0")
-        wakeLock?.acquire(60_000)
+        wakeLock?.acquire((request.durationSeconds + 60) * 1000L)
         val directory = java.io.File(filesDir, "phase0")
         if (!directory.exists() && !directory.mkdirs()) {
+            publishState("STORAGE_ERROR")
+            finish()
+            return
+        }
+        try {
+            val minimumFree = (768L + 1024L) * 1024L * 1024L
+            if (StatFs(directory.absolutePath).availableBytes < minimumFree) {
+                publishState("STORAGE_LOW")
+                finish()
+                return
+            }
+        } catch (_: Exception) {
             publishState("STORAGE_ERROR")
             finish()
             return
@@ -203,7 +217,8 @@ class PhaseZeroRecordingService : Service() {
                 return
             }
             publishState("RUNNING_UNVERIFIED")
-            val result = NativeWriter.run(handle, url, localAddress, output.absolutePath, 30)
+            val result = NativeWriter.run(handle, url, localAddress,
+                output.absolutePath, request.durationSeconds)
             publishState(when {
                 cancelled.get() -> if (explicitStop.get()) "STOPPED" else "INTERRUPTED"
                 result == 0 && PhaseZeroClipProbe.check(output) -> "CONTAINER_METADATA_OK"
@@ -213,6 +228,8 @@ class PhaseZeroRecordingService : Service() {
                 result == -7 -> "STREAM_INFO_FAILED"
                 result == -8 -> "NO_VIDEO_PACKETS"
                 result == -9 -> "SHORT_CAPTURE"
+                result == -10 -> "FILE_LIMIT_REACHED"
+                result == -11 -> "STORAGE_LOW"
                 else -> "CAPTURE_FAILED"
             })
         } catch (_: UnsatisfiedLinkError) {

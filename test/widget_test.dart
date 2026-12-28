@@ -50,7 +50,7 @@ void main() {
     expect(find.text('Capture state: RUNNING_UNVERIFIED'), findsOneWidget);
     expect(
       find.text(
-        'Test in progress; no clip result yet. Motion alerts from other camera apps do not control this 30-second test.',
+        'Test in progress; no clip result yet. Motion alerts from other camera apps do not control this test.',
       ),
       findsOneWidget,
     );
@@ -308,12 +308,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(captured?['password'], 'private-test-value');
     expect(captured?['routeMode'], 'WIFI_LAN');
+    expect(captured?['durationSeconds'], 30);
     expect(find.text('private-test-value'), findsNothing);
     expect(
       find.text('Test request accepted. Capture state: QUEUED.'),
       findsOneWidget,
     );
     expect(find.text('Refresh test result'), findsOneWidget);
+  });
+
+  testWidgets('long recording selection reaches native request', (
+    tester,
+  ) async {
+    Map<dynamic, dynamic>? captured;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroEnvironment') return null;
+      if (call.method == 'getPhaseZeroState') return 'QUEUED';
+      if (call.method == 'startPhaseZero') {
+        captured = call.arguments as Map;
+        return 'QUEUED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Recording test length'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('30 seconds'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('5 minutes').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Start 5-minute test'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start 5-minute test'));
+    await tester.pumpAndSettle();
+    expect(captured?['durationSeconds'], 300);
+    expect(find.text('Start 5-minute test'), findsOneWidget);
   });
 
   testWidgets('live view is explicit and never starts recording', (
@@ -363,6 +396,11 @@ void main() {
     expect(liveRequest?['host'], '192.168.1.2');
     expect(liveRequest?['password'], 'private-preview-test-value');
     expect(liveRequest?['routeMode'], 'WIFI_LAN');
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera password'),
+      -180,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(
       tester
           .widget<TextField>(find.widgetWithText(TextField, 'Camera password'))
@@ -490,7 +528,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.text(
-        'The stream ended before the 30-second test had enough video. The partial file remains unverified.',
+        'The stream ended before the selected test had enough video. The partial file remains unverified.',
       ),
       findsOneWidget,
     );
@@ -542,6 +580,8 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text('Check newest private clip'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Check newest private clip'));
     await tester.pumpAndSettle();
     expect(

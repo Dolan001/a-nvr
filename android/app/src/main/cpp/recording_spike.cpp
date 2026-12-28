@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cstdint>
 #include <fcntl.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 #include "phase0_completion.h"
 
@@ -32,8 +33,9 @@ static int interrupted(void *opaque) {
 
 static int record(WriterHandle *handle, const char *url, const char *local_addr,
                   const char *path, int max_seconds) {
-    if (!url || !local_addr || !path || !local_addr[0] || max_seconds < 1 ||
-        max_seconds > 120 || access(path, F_OK) == 0)
+    if (!url || !local_addr || !path || !local_addr[0] ||
+        (max_seconds != 30 && max_seconds != 300 && max_seconds != 1800) ||
+        access(path, F_OK) == 0)
         return -1;
     AVFormatContext *input = avformat_alloc_context();
     AVFormatContext *output = nullptr;
@@ -48,6 +50,9 @@ static int record(WriterHandle *handle, const char *url, const char *local_addr,
     bool have_pts = false;
     bool write_failed = false;
     bool trailer_ok = false;
+    int limit_result = 0;
+    int64_t last_space_check_us = 0;
+    int64_t last_space_check_bytes = 0;
 
     if (!input) return -2;
     handle->end_us = av_gettime_relative() + int64_t(max_seconds + 15) * 1000000;
@@ -115,13 +120,31 @@ static int record(WriterHandle *handle, const char *url, const char *local_addr,
             have_pts = true;
         }
         ++packets_written;
+        const int64_t written_bytes = avio_tell(output->pb);
+        limit_result = phase0_storage_limit_result(written_bytes, -1);
+        if (limit_result != 0) break;
+        const int64_t now = av_gettime_relative();
+        if (last_space_check_us == 0 || now - last_space_check_us >= 5000000 ||
+            written_bytes - last_space_check_bytes >= int64_t(16) * 1024 * 1024) {
+            struct statvfs filesystem = {};
+            if (statvfs(path, &filesystem) != 0) {
+                limit_result = -11;
+            } else {
+                const int64_t free_bytes = int64_t(filesystem.f_bavail) * filesystem.f_frsize;
+                limit_result = phase0_storage_limit_result(written_bytes, free_bytes);
+            }
+            last_space_check_us = now;
+            last_space_check_bytes = written_bytes;
+            if (limit_result != 0) break;
+        }
         if (av_gettime_relative() - first_packet_us >= int64_t(max_seconds) * 1000000) break;
     }
     trailer_ok = packets_written > 0 && av_write_trailer(output) >= 0 &&
                  !write_failed;
-    result = phase0_completion_result(handle->cancelled.load(), packets_written,
-        trailer_ok, first_packet_us ? av_gettime_relative() - first_packet_us : 0,
-        have_pts ? last_pts_us - first_pts_us : 0, max_seconds);
+    result = limit_result != 0 ? limit_result :
+        phase0_completion_result(handle->cancelled.load(), packets_written,
+            trailer_ok, first_packet_us ? av_gettime_relative() - first_packet_us : 0,
+            have_pts ? last_pts_us - first_pts_us : 0, max_seconds);
 
 done:
     av_packet_free(&packet);

@@ -227,10 +227,12 @@ class MainActivity : FlutterActivity() {
                         val username = args?.get("username") as? String ?: ""
                         val password = args?.get("password") as? String ?: ""
                         val routeMode = args?.get("routeMode") as? String ?: "WIFI_LAN"
+                        val durationSeconds = args?.get("durationSeconds") as? Int ?: 30
                         if (!validHost(host) || port !in 1..65535 || !path.startsWith("/") ||
                             path.length > 256 || path.contains("://") || path.any { it.isWhitespace() } ||
                             username.length > 64 || password.length > 128 ||
-                            routeMode !in setOf("WIFI_LAN", "PHONE_HOTSPOT")) {
+                            routeMode !in setOf("WIFI_LAN", "PHONE_HOTSPOT") ||
+                            durationSeconds !in setOf(30, 300, 1800)) {
                             result.error("INVALID_INPUT", "Enter a private LAN IPv4 address, port and RTSP path.", null)
                             return@setMethodCallHandler
                         }
@@ -245,7 +247,7 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
                         val request = PhaseZeroRecordingService.Request(
-                            host, port, path, username, password, routeMode)
+                            host, port, path, username, password, routeMode, durationSeconds)
                         if (!PhaseZeroRecordingService.pending.compareAndSet(null, request)) {
                             result.error("BUSY", "A capture test is already queued.", null)
                             return@setMethodCallHandler
