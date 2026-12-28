@@ -43,6 +43,12 @@ void main() {
     await tester.pumpWidget(const ANvrApp());
     await tester.pumpAndSettle();
     expect(find.text('Capture state: RUNNING_UNVERIFIED'), findsOneWidget);
+    expect(
+      find.text(
+        'Test in progress; no clip result yet. Motion alerts from other camera apps do not control this 30-second test.',
+      ),
+      findsOneWidget,
+    );
     await messenger.handlePlatformMessage(
       'a_nvr/phase0',
       const StandardMethodCodec().encodeMethodCall(
@@ -50,6 +56,21 @@ void main() {
       ),
       null,
     );
+    await tester.pumpAndSettle();
+    expect(find.text('Capture state: CONTAINER_METADATA_OK'), findsOneWidget);
+  });
+
+  testWidgets('returning to A-NVR refreshes the native result', (tester) async {
+    var state = 'RUNNING_UNVERIFIED';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return state;
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Capture state: RUNNING_UNVERIFIED'), findsOneWidget);
+    state = 'CONTAINER_METADATA_OK';
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
     expect(find.text('Capture state: CONTAINER_METADATA_OK'), findsOneWidget);
   });

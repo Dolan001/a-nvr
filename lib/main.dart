@@ -21,7 +21,8 @@ class FeasibilityScreen extends StatefulWidget {
   State<FeasibilityScreen> createState() => _FeasibilityScreenState();
 }
 
-class _FeasibilityScreenState extends State<FeasibilityScreen> {
+class _FeasibilityScreenState extends State<FeasibilityScreen>
+    with WidgetsBindingObserver {
   static const _channel = MethodChannel('a_nvr/phase0');
   late final Future<Map<String, Object?>?> _environment = _readEnvironment();
   final _host = TextEditingController();
@@ -41,12 +42,18 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'phaseZeroStateChanged' && call.arguments is String) {
         _applyCaptureState(call.arguments as String);
       }
     });
     _refreshState();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshState();
   }
 
   void _applyCaptureState(String value) {
@@ -244,6 +251,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _channel.setMethodCallHandler(null);
     _host.dispose();
     _port.dispose();
@@ -292,6 +300,10 @@ class _FeasibilityScreenState extends State<FeasibilityScreen> {
           ),
           const SizedBox(height: 16),
           Text('Capture state: $_state'),
+          if (_state == 'RUNNING_UNVERIFIED')
+            const Text(
+              'Test in progress; no clip result yet. Motion alerts from other camera apps do not control this 30-second test.',
+            ),
           TextButton(
             onPressed: _refreshState,
             child: const Text('Refresh state'),
