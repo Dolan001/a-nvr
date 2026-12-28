@@ -41,6 +41,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   String _playbackFeedback = '';
   String _discoveryStatus = '';
   String _portProbeFeedback = '';
+  String _eventProbeFeedback = '';
   List<({String host, int port})> _candidates = [];
   ({String host, int port})? _selectedCandidate;
 
@@ -368,6 +369,48 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
     }
   }
 
+  Future<void> _probeOnvifEventService() async {
+    setState(
+      () => _eventProbeFeedback = 'Checking ONVIF service advertisement…',
+    );
+    try {
+      final outcome = await _channel.invokeMethod<String>(
+        'probeOnvifEventService',
+        <String, Object?>{'host': _host.text.trim()},
+      );
+      if (!mounted) return;
+      setState(() {
+        _eventProbeFeedback = switch (outcome) {
+          'EVENT_SERVICE_ADVERTISED' =>
+            'Camera advertises an ONVIF event service. Topics and actual camera events are not yet verified.',
+          'EVENT_SERVICE_NOT_LISTED' =>
+            'ONVIF device response did not list an event service. Other local event methods remain unknown.',
+          'AUTH_REQUIRED' =>
+            'ONVIF device service requires authentication. Event capability remains unknown.',
+          'NO_ONVIF_DEVICE_ENDPOINT' =>
+            'No matching ONVIF device endpoint answered discovery. Event capability remains unknown.',
+          'NO_WIFI' => 'Connect the phone to the camera Wi-Fi network first.',
+          _ => 'ONVIF event-service check was inconclusive.',
+        };
+      });
+    } on PlatformException catch (error) {
+      if (mounted) {
+        setState(
+          () => _eventProbeFeedback = error.code == 'INVALID_INPUT'
+              ? 'Enter the camera’s private LAN IPv4 address first.'
+              : 'ONVIF event-service check was inconclusive.',
+        );
+      }
+    } on MissingPluginException {
+      if (mounted) {
+        setState(
+          () =>
+              _eventProbeFeedback = 'ONVIF event-service check is unavailable.',
+        );
+      }
+    }
+  }
+
   void _selectCandidate(({String host, int port}) selected) {
     _host.text = selected.host;
     _port.text = selected.port.toString();
@@ -478,6 +521,11 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             child: const Text('Check typed camera local ports'),
           ),
           if (_portProbeFeedback.isNotEmpty) Text(_portProbeFeedback),
+          TextButton(
+            onPressed: _probeOnvifEventService,
+            child: const Text('Check camera ONVIF event service'),
+          ),
+          if (_eventProbeFeedback.isNotEmpty) Text(_eventProbeFeedback),
           TextField(
             controller: _port,
             keyboardType: TextInputType.number,

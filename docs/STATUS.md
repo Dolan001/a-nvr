@@ -13,7 +13,7 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 | 5–6 | DEFERRED | optional |
 
 ## Current next action
-Phase 0 only. Keep the private `.mkv.part` files untrusted; fresh clips passed bounded native capture, socket source check, metadata and owner-observed visual playback on the S10e, including one short locked-screen, one task-swipe and one no-WAN Wi-Fi capture. Explicit Stop and controlled process-death classification passed; seeking and file repair remain unverified. Next probe the second camera and required concurrent/event/manual-hotspot gates. The one-shot service does not publish completed recordings. Do not proceed to production UI until the gate has evidence.
+Phase 0 only. Keep the private `.mkv.part` files untrusted; fresh clips passed bounded native capture, socket source check, metadata and owner-observed visual playback on the S10e, including one short locked-screen, one task-swipe and one no-WAN Wi-Fi capture. Explicit Stop and controlled process-death classification passed; seeking and file repair remain unverified. Next check camera-native event capability and the second camera. The owner deferred physical phone-hotspot work; that P0 requirement remains unmet under the current specification. The S10e has no SIM or household mobile-data connection, so the mobile-data-on route test needs a different device/service. The one-shot service does not publish completed recordings. Do not proceed to production UI until the gate has evidence.
 
 The owner confirmed the video played in A-NVR was the Imou Ranger 2 view. This is owner-observed identity evidence for that endpoint, not an authenticated device-identity handshake or proof of Meari capability.
 
@@ -206,6 +206,8 @@ The first test-only `run-as kill` command returned `unknown pid` (exit 1) and di
 
 The owner disconnected only the router WAN cable, kept router power/Wi-Fi and both cameras on, and turned off S10e mobile data. ADB over USB remained available; `settings get global mobile_data` returned `0`, Wi-Fi reported enabled, and an on-phone ping to the owner-supplied router LAN gateway exited 0. The owner started an Imou 30-second test in this state. A-NVR returned `CONTAINER_METADATA_OK`, confirmed by its fixed app-private journal; the service ended and a new 6,444,699-byte `.mkv.part` remained private. The owner opened the newest clip and reported visible video through `Playback completed`. The APK includes the connected native RTSP TCP socket source-address check, so this is PASS for short local Wi-Fi RTSP capture and playback without WAN/mobile data on the S10e. It is not OFF-01/02 completion: interval JPEG, 30-minute/8-hour duration, event feed, mobile-data-on/no-WAN route, and both-camera operation remain NOT RUN. The owner was told WAN/mobile data could be restored after the test. No camera address, credentials or footage left the phone.
 
+The owner then clarified that the S10e has no SIM and no mobile-data connection is available at home. OFF-02/NET-10's working-mobile-data branch is BLOCKED on this device/setup; a Wi-Fi-only run cannot prove cellular isolation under concurrent mobile service. Do not repeat the same WAN test or mark those cases PASS. A suitable cellular-capable test device/service or a scope decision is needed later.
+
 ## Phase 0 Meari local endpoint diagnostic — 28 December 2026
 
 The owner found the Meari S1 Plus local IP in the Meari app on another phone. The [manufacturer's S1 Plus page](https://www.meari.com/en/products/S1Plus/) lists RTSP but does not document a local username, password, stream path or ONVIF service for this unit. The owner had earlier found no RTSP/ONVIF/NVR switch in the Meari app. No default credentials or path were assumed.
@@ -220,7 +222,19 @@ The Phase 0 form now offers an explicit `PHONE_HOTSPOT` test route with Android 
 |---|---|---|
 | Explicit route selection and subnet matching | PASS (code/test) | `test/widget_test.dart` covers default Wi-Fi and explicit hotspot selection. `PhaseZeroIpv4SubnetTest` covers matching and nonmatching `/24`, `/23` and invalid `/31`; `javac`/`java` exit 0. No physical hotspot route inferred from these tests |
 | APK build and S10e install | PASS (build/install only) | `flutter test` 18/18, `flutter analyze`, offline arm64 `assembleDebug`, 16 KB `zipalign`, `adb install -r`, and `am start` all exit 0. Gradle emitted existing Kotlin/AGP compatibility warnings. No capture service was active before install |
-| Actual camera on S10e hotspot; router and mobile data off | NOT RUN | Camera must first be joined through supported vendor setup by the owner. A native socket, playable clip, event feed, one/two-camera operation and locked background capture on this route remain unverified. Do not advertise hotspot recording as working |
+| Actual camera on S10e hotspot; router and mobile data off | DEFERRED BY OWNER; P0 GATE BLOCKED | On 28 December, the owner requested that this feature be implemented/tested later because multiple phones use the Imou app. Do not reconfigure the camera now. A native socket, playable clip, event feed, one/two-camera operation and locked background capture on this route remain unverified. The existing P0 hotspot requirement cannot be marked PASS without later physical evidence or an explicitly approved narrower release |
+
+The current arm64 debug APK is 112,935,617 bytes (`stat`, exit 0); this is not a release APK size. With A-NVR open and no active capture service, the S10e `dumpsys meminfo` reported TOTAL PSS 210,723 KiB and RSS 295,612 KiB; `dumpsys battery` reported level 93% and temperature 30.0 °C (both ADB commands exit 0). These are one-time idle observations, not profile-mode performance or battery benchmarks. UI-05/PERF budgets remain NOT RUN.
+
+## Phase 0 read-only ONVIF event-service advertisement probe — 28 December 2026
+
+The owner deferred hotspot work, and the S10e has no mobile-data service, so the next independent check is the Imou's camera-native event interface on the existing Wi-Fi LAN. `OnvifEventServiceProbe.kt` sends one bounded WS-Discovery probe on that Wi-Fi network, accepts only a reply from the owner-selected private host, validates a same-host HTTP ONVIF Device XAddr, and requests `GetServices` without credentials or camera configuration changes. It returns a fixed code only; no XML, endpoint, IP, log or credential crosses Flutter. `OnvifProbeXml.java` rejects oversized/unsafe XML and classifies an ONVIF Event Service namespace in the actual `GetServicesResponse`. Advertisement alone does not verify topics, subscription, real transitions or event-only recording. Authentication-required or absent discovery remains UNKNOWN, not UNSUPPORTED.
+
+| Check | Status | Evidence / remaining work |
+|---|---|---|
+| XML endpoint and service classifier | PASS (synthetic host tests) | `javac`/`java` `OnvifProbeXmlTest`, exit 0; same-host XAddr, different/public host rejection, advertised and absent event namespace, DOCTYPE and invalid XML cases |
+| UI and APK | PASS (build/install only) | First `flutter test` exit 1 after the extra button moved an existing path field below the viewport; scroll correction reran 19/19, exit 0. `flutter analyze`, offline arm64 Gradle `assembleDebug`, 16 KB `zipalign`, `adb install -r` and `am start` exited 0 on the S10e. No capture service was active before install |
+| Actual Imou ONVIF event service and camera event | NOT RUN | Owner-selected Imou endpoint check requested on the S10e. A listed service is only a lead; `GetEventProperties`, authenticated subscription and a real camera-origin transition remain necessary before any EV gate passes |
 
 ### Router model evidence — 27 December 2026
 

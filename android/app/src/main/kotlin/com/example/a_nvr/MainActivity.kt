@@ -15,6 +15,7 @@ class MainActivity : FlutterActivity() {
     private val discovering = AtomicBoolean(false)
     private val probing = AtomicBoolean(false)
     private val endpointProbing = AtomicBoolean(false)
+    private val eventServiceProbing = AtomicBoolean(false)
     private var stateChannel: MethodChannel? = null
     private val stateListener: (String) -> Unit = { value ->
         stateChannel?.invokeMethod("phaseZeroStateChanged", value)
@@ -67,6 +68,28 @@ class MainActivity : FlutterActivity() {
                                 result.success(outcome)
                             }
                         }, "a-nvr-local-port-probe").start()
+                    }
+                    "probeOnvifEventService" -> {
+                        val host = (call.arguments as? Map<*, *>)?.get("host") as? String ?: ""
+                        if (!validHost(host)) {
+                            result.error("INVALID_INPUT", "Enter a private LAN IPv4 address.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!eventServiceProbing.compareAndSet(false, true)) {
+                            result.error("BUSY", "An event service check is active.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val outcome = try {
+                                OnvifEventServiceProbe.check(applicationContext, host)
+                            } catch (_: Exception) {
+                                "PROBE_FAILED"
+                            }
+                            runOnUiThread {
+                                eventServiceProbing.set(false)
+                                result.success(outcome)
+                            }
+                        }, "a-nvr-onvif-event-service-probe").start()
                     }
                     "probeExistingPhaseZeroClip" -> {
                         val current = PhaseZeroRecordingService.state.get()

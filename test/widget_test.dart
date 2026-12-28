@@ -27,6 +27,11 @@ void main() {
     expect(find.text('Android API 31'), findsOneWidget);
     expect(find.text('Native writer libraries loaded'), findsOneWidget);
     expect(find.text('Capture state: IDLE'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'RTSP path, beginning with /'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
     final pathField = tester.widget<TextField>(
       find.widgetWithText(TextField, 'RTSP path, beginning with /'),
     );
@@ -128,6 +133,45 @@ void main() {
     expect(
       find.text(
         'TCP port 554 is open on Wi-Fi. RTSP and camera identity are not yet verified.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('ONVIF service advertisement does not claim real events', (
+    tester,
+  ) async {
+    Map<dynamic, dynamic>? sent;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'probeOnvifEventService') {
+        sent = call.arguments as Map;
+        return 'EVENT_SERVICE_ADVERTISED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+      '10.0.0.20',
+    );
+    await tester.scrollUntilVisible(
+      find.text('Check camera ONVIF event service'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Check camera ONVIF event service'));
+    await tester.pumpAndSettle();
+    expect(sent?['host'], '10.0.0.20');
+    expect(
+      find.text(
+        'Camera advertises an ONVIF event service. Topics and actual camera events are not yet verified.',
       ),
       findsOneWidget,
     );
