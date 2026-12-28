@@ -316,6 +316,62 @@ void main() {
     expect(find.text('Refresh test result'), findsOneWidget);
   });
 
+  testWidgets('live view is explicit and never starts recording', (
+    tester,
+  ) async {
+    Map<dynamic, dynamic>? liveRequest;
+    var recordingCalls = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'startPhaseZero') recordingCalls++;
+      if (call.method == 'startPhaseZeroLive') {
+        liveRequest = call.arguments as Map;
+        return 'OPENED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+      '192.168.1.2',
+    );
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera password'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Camera password'),
+      'private-preview-test-value',
+    );
+    tester.testTextInput.hide();
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Test 60-second live view'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Test 60-second live view'));
+    await tester.pumpAndSettle();
+    expect(recordingCalls, 0);
+    expect(liveRequest?['host'], '192.168.1.2');
+    expect(liveRequest?['password'], 'private-preview-test-value');
+    expect(liveRequest?['routeMode'], 'WIFI_LAN');
+    expect(
+      tester
+          .widget<TextField>(find.widgetWithText(TextField, 'Camera password'))
+          .controller
+          ?.text,
+      isEmpty,
+    );
+  });
+
   testWidgets('manual hotspot is explicit and does not start automatically', (
     tester,
   ) async {
@@ -541,6 +597,8 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text('Play newest private clip on phone'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Play newest private clip on phone'));
     await tester.pumpAndSettle();
     expect(opened, isTrue);

@@ -145,6 +145,41 @@ class MainActivity : FlutterActivity() {
                             result.success("OPENED")
                         }
                     }
+                    "startPhaseZeroLive" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val host = args?.get("host") as? String ?: ""
+                        val port = args?.get("port") as? Int ?: 0
+                        val path = args?.get("path") as? String ?: ""
+                        val username = args?.get("username") as? String ?: ""
+                        val password = args?.get("password") as? String ?: ""
+                        val routeMode = args?.get("routeMode") as? String ?: "WIFI_LAN"
+                        if (!validHost(host) || port !in 1..65535 || !path.startsWith("/") ||
+                            path.length > 256 || path.contains("://") || path.any { it.isWhitespace() } ||
+                            username.length > 64 || password.length > 128) {
+                            result.error("INVALID_INPUT", "Enter a private camera address, RTSP port and path.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (routeMode != "WIFI_LAN") {
+                            result.error("ROUTE_UNSUPPORTED", "This live test uses the existing Wi-Fi LAN.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (PhaseZeroStatePolicy.isTransient(PhaseZeroRecordingService.state.get())) {
+                            result.error("RECORDER_ACTIVE", "Finish the current recording test first.", null)
+                            return@setMethodCallHandler
+                        }
+                        val request = PhaseZeroLiveActivity.Request(host, port, path, username, password)
+                        if (!PhaseZeroLiveActivity.pending.compareAndSet(null, request)) {
+                            result.error("BUSY", "A live test is already opening.", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            startActivity(Intent(this, PhaseZeroLiveActivity::class.java))
+                            result.success("OPENED")
+                        } catch (_: RuntimeException) {
+                            PhaseZeroLiveActivity.pending.set(null)
+                            result.error("LIVE_UNAVAILABLE", "The live test could not open.", null)
+                        }
+                    }
                     "discoverImouCandidates" -> {
                         if (!discovering.compareAndSet(false, true)) {
                             result.error("BUSY", "Discovery already running.", null)

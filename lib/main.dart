@@ -39,6 +39,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   String _clipProbeFeedback = '';
   String _decodeFeedback = '';
   String _playbackFeedback = '';
+  String _liveFeedback = '';
   String _discoveryStatus = '';
   String _portProbeFeedback = '';
   String _eventProbeFeedback = '';
@@ -172,6 +173,46 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
           _state = 'UNAVAILABLE';
           _testFeedback = 'Native capture is unavailable.';
         });
+      }
+    }
+  }
+
+  Future<void> _startLive() async {
+    setState(() => _liveFeedback = 'Opening bounded live view test…');
+    try {
+      await _channel
+          .invokeMethod<String>('startPhaseZeroLive', <String, Object?>{
+            'host': _host.text.trim(),
+            'port': int.tryParse(_port.text.trim()) ?? 0,
+            'path': _path.text.trim(),
+            'username': _username.text,
+            'password': _password.text,
+            'routeMode': _routeMode,
+          });
+      _password.clear();
+      if (mounted) {
+        setState(
+          () => _liveFeedback =
+              'Live test opened. Confirm visible motion and camera identity on the native screen.',
+        );
+      }
+    } on PlatformException catch (error) {
+      if (mounted) {
+        setState(
+          () => _liveFeedback = switch (error.code) {
+            'INVALID_INPUT' => 'Check the camera address, RTSP port and path.',
+            'ROUTE_UNSUPPORTED' =>
+              'This live test currently uses the existing Wi-Fi LAN.',
+            'RECORDER_ACTIVE' =>
+              'Finish the recording test before opening live view.',
+            'BUSY' => 'A live view test is already opening.',
+            _ => 'Live view test could not open.',
+          },
+        );
+      }
+    } on MissingPluginException {
+      if (mounted) {
+        setState(() => _liveFeedback = 'Live view test is unavailable.');
       }
     }
   }
@@ -589,6 +630,12 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               'Enable the hotspot in Android Settings and join the camera to it first. A-NVR does not start or configure the hotspot.',
             ),
           const SizedBox(height: 16),
+          OutlinedButton(
+            onPressed: _startLive,
+            child: const Text('Test 60-second live view'),
+          ),
+          if (_liveFeedback.isNotEmpty) Text(_liveFeedback),
+          const SizedBox(height: 8),
           FilledButton(
             onPressed: _start,
             child: const Text('Start 30-second test'),
