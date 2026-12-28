@@ -34,6 +34,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   final _password = TextEditingController();
   String _state = 'IDLE';
   String _testFeedback = '';
+  String _refreshFeedback = '';
   String _clipProbeFeedback = '';
   String _decodeFeedback = '';
   String _playbackFeedback = '';
@@ -96,14 +97,31 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
     }
   }
 
-  Future<void> _refreshState() async {
+  Future<void> _refreshState({bool showFeedback = false}) async {
+    if (showFeedback && mounted) {
+      setState(() => _refreshFeedback = 'Checking the native test state…');
+    }
     try {
       final state = await _channel.invokeMethod<String>('getPhaseZeroState');
-      _applyCaptureState(state ?? 'UNKNOWN');
+      final value = state ?? 'UNKNOWN';
+      _applyCaptureState(value);
+      if (showFeedback && mounted) {
+        setState(() => _refreshFeedback = 'Latest native result: $value.');
+      }
     } on PlatformException {
-      if (mounted) setState(() => _state = 'UNAVAILABLE');
+      if (mounted) {
+        setState(() {
+          _state = 'UNAVAILABLE';
+          if (showFeedback) _refreshFeedback = 'Native result unavailable.';
+        });
+      }
     } on MissingPluginException {
-      if (mounted) setState(() => _state = 'UNAVAILABLE');
+      if (mounted) {
+        setState(() {
+          _state = 'UNAVAILABLE';
+          if (showFeedback) _refreshFeedback = 'Native result unavailable.';
+        });
+      }
     }
   }
 
@@ -371,7 +389,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               'Test in progress; no clip result yet. Motion alerts from other camera apps do not control this 30-second test.',
             ),
           TextButton(
-            onPressed: _refreshState,
+            onPressed: () => _refreshState(showFeedback: true),
             child: const Text('Refresh state'),
           ),
           const SizedBox(height: 12),
@@ -435,9 +453,10 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
           if (_testFeedback.isNotEmpty)
             Text(_testFeedback, key: const ValueKey('testFeedback')),
           TextButton(
-            onPressed: _refreshState,
+            onPressed: () => _refreshState(showFeedback: true),
             child: const Text('Refresh test result'),
           ),
+          if (_refreshFeedback.isNotEmpty) Text(_refreshFeedback),
           TextButton(
             onPressed: _probeExistingClip,
             child: const Text('Check newest private clip'),

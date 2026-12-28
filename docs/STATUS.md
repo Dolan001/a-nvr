@@ -5,7 +5,7 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 
 | Phase | Status | Evidence |
 |---|---|---|
-| 0 | BLOCKED | Imou test wrote private `.mkv.part` files and newest clip passed on-phone metadata check; playback, native route and physical background/dual-camera gates remain unverified |
+| 0 | BLOCKED | Fresh S10e test passed native bounded capture, route source check, container metadata and owner-observed visual playback. Exact camera identity, background/event/dual-camera/offline gates remain unverified |
 | 1 | NOT RUN | pending |
 | 2 | NOT RUN | pending |
 | 3 | NOT RUN | pending |
@@ -13,7 +13,7 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 | 5–6 | DEFERRED | optional |
 
 ## Current next action
-Phase 0 only. Keep the private Imou `.mkv.part` files untrusted; on-phone full decode passed for the newest clip, but visual playback and seeking remain unverified. Verify actual native socket route, cancellation, screen lock and recovery. Then test the second camera and required concurrent/event/network gates. The one-shot service does not publish completed recordings. Do not proceed to production UI until the gate has evidence.
+Phase 0 only. Keep the private `.mkv.part` files untrusted; a fresh clip passed bounded native capture, socket source check, metadata and owner-observed visual playback on the S10e. Seeking remains unverified. Next verify cancellation, screen lock and recovery, then the second camera and required concurrent/event/network gates. The one-shot service does not publish completed recordings. Do not proceed to production UI until the gate has evidence.
 
 ## Phase 0 evidence — 26 December 2026
 
@@ -154,6 +154,23 @@ Owner confirmed that a movement alert labeled `LC` is issued by **OmniNVR** (the
 | Private visual playback check | PASS (build/install only) | New non-exported `PhaseZeroPlaybackActivity` explicitly opens only the newest app-private `.mkv.part` through a file descriptor after a user tap, uses Android `MediaPlayer`/surface, shows fixed started/completed/failed status, and never starts/stops the recorder. Flutter tests 14/14, analysis, offline arm64 build and APK alignment exit 0; combined APK installed and launched on S10e (`adb install -r` / `am start`, both exit 0). Visual playback/seek NOT RUN: the phone was on Android's notification shade and the owner had not yet tapped the visible playback action. No media left the phone |
 
 Automatic approval review rejected a proposed Android UI dump intended only to count filled form fields: the full hierarchy could transfer camera addresses or credentials to the host before filtering. That check was not executed or retried through another route. The pending owner-started route test remains the next physical action.
+
+## Phase 0 visible refresh and latest S10e run — 28 December 2026
+
+| Check | Status | Evidence / remaining work |
+|---|---|---|
+| Latest owner-started capture lifecycle | PASS (limited metadata) | `adb devices -l`, exit 0; A-NVR MainActivity was focused. The app-private Phase 0 directory gained a 4,416,356-byte `.mkv.part` file modified at 11:43 local time, and `dumpsys activity services` found no active A-NVR capture service afterward. File size does not prove duration, complete muxing, camera identity, or healthy coverage. No footage or credentials left the phone |
+| Latest capture terminal result | BLOCKED | Owner reported that tapping `Refresh test result` appeared to do nothing. The prior APK showed no acknowledgment when the returned code was unchanged. The exact terminal state of the 11:43 run was not retrieved before installing the revised APK; it must not be inferred from file size. A fresh owner-started run is pending |
+| Visible refresh feedback | PASS (widget/build/install; physical result pending) | Manual refresh now displays `Latest native result: <fixed code>` even when unchanged, plus an unavailable message on bridge failure. `flutter test`, exit 0, 15 tests including unchanged-state refresh; `flutter analyze`, exit 0; offline arm64 Gradle `assembleDebug`, exit 0; APK 16 KB `zipalign`, exit 0; S10e `adb install -r` and launch, exit 0. The new button's actual on-device text has not yet been owner-confirmed |
+| Unexpected worker exit classification | PASS (build; fault injection NOT RUN) | `PhaseZeroRecordingService` now publishes sanitized `CAPTURE_FAILED` on an unexpected exception and, in `finally`, resolves any remaining transient state to `STOPPED` or `CAPTURE_FAILED` before stopping the service. Kotlin APK compile exit 0. Physical exception injection and locked/background lifecycle remain NOT RUN |
+
+The refreshed UI requires the owner to rerun the camera test with device credentials entered on the phone. The app does not retain the password after an accepted Start. Route-positive proof on the patched FFmpeg build and visual playback remain pending. Keep every `.mkv.part` untrusted.
+
+A fresh owner-started run then began on the revised APK at about 11:50 local time. While it ran, Android reported the A-NVR foreground capture service active and the new app-private `.mkv.part` at 524,288 bytes. Roughly 30 seconds later, the service was absent and the file had grown to 9,038,005 bytes. A local, temporary Android debugger attachment read only the allowlisted fixed `PhaseZeroRecordingService.state` value and returned `CONTAINER_METADATA_OK` (Java tool exit 0); the debugger port was removed. Since this APK includes the connected RTSP TCP socket source-address check, the successful native writer result is positive evidence that the RTSP socket's local address matched the selected Wi-Fi address for this run. The result establishes a bounded RTSP packet-copy test and container metadata. It does not prove the endpoint is specifically the Imou or any background, event or dual-camera gate. No footage, credentials or camera address was read through the debugger or copied to the host.
+
+The owner then opened A-NVR's private playback screen. Android's focused Activity was `PhaseZeroPlaybackActivity`; a separate temporary debugger attachment read only its allowlisted status text, `Playback completed` (Java tool exit 0), and the owner independently reported that video visibly played and completed. The debugger port was removed. This is a PASS for visual playback of the newest private test clip on the S10e, not a production healthy-file publish, seeking test, recording library or long-run reliability result. The next owner-started test will lock the screen during capture to check service independence.
+
+The owner started another capture for a background check at about 11:58 local time. A-NVR's foreground service was observed active about 24 seconds after its start; an ADB power-key action was sent near the end of the bounded run. Afterward the service had stopped, a new private `.mkv.part` was 6,775,556 bytes, and the fixed native state again read `CONTAINER_METADATA_OK` (Java debugger tool exit 0; temporary port removed). The later power check reported `mWakefulness=Awake` and the screen on. Because the screen's noninteractive state was not observed during capture, mark this locked-screen gate **NOT RUN conclusively**, despite the successful clip result. A follow-up test asks the owner to lock immediately after Start and leave it locked for 45 seconds.
 
 Automatic approval review rejected an attempt to print and temporarily store the actual OmniNVR camera addresses for comparison, citing private-IP exposure. The safer count-only comparison above completed; no addresses were shared or committed.
 

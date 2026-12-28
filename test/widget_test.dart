@@ -75,6 +75,23 @@ void main() {
     expect(find.text('Capture state: CONTAINER_METADATA_OK'), findsOneWidget);
   });
 
+  testWidgets('manual refresh confirms an unchanged native state', (tester) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'RUNNING_UNVERIFIED';
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Refresh test result'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Refresh test result'));
+    await tester.pumpAndSettle();
+    expect(find.text('Latest native result: RUNNING_UNVERIFIED.'), findsOneWidget);
+  });
+
   testWidgets('start sends credentials but does not display them', (
     tester,
   ) async {

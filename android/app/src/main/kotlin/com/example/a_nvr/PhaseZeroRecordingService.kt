@@ -161,7 +161,12 @@ class PhaseZeroRecordingService : Service() {
             })
         } catch (_: UnsatisfiedLinkError) {
             publishState("NATIVE_UNAVAILABLE")
+        } catch (_: Exception) {
+            publishState("CAPTURE_FAILED")
         } finally {
+            if (state.get() in setOf("QUEUED", "CONNECTING", "RUNNING_UNVERIFIED", "STOPPING")) {
+                publishState(if (cancelled.get()) "STOPPED" else "CAPTURE_FAILED")
+            }
             synchronized(nativeLock) {
                 if (handle != 0L) {
                     NativeWriter.destroy(handle)
