@@ -553,7 +553,7 @@ void main() {
         if (call.method == 'getPhaseZeroState') return 'IDLE';
         if (call.method == 'discoverImouCandidates') {
           return <Map<String, Object?>>[
-            {'host': '192.168.1.25', 'port': 8554},
+            {'host': '192.168.1.25', 'port': 8554, 'source': 'TCP_PORT'},
           ];
         }
         return null;
@@ -581,13 +581,13 @@ void main() {
       tester.testTextInput.hide();
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('Detect Imou camera'),
+        find.text('Find local camera endpoints'),
         -180,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.ensureVisible(find.text('Detect Imou camera'));
+      await tester.ensureVisible(find.text('Find local camera endpoints'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Detect Imou camera'));
+      await tester.tap(find.text('Find local camera endpoints'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Found 1 possible endpoint.'), findsOneWidget);
       await tester.scrollUntilVisible(
@@ -598,6 +598,12 @@ void main() {
       await tester.tap(find.text('Camera endpoint 1'));
       await tester.pumpAndSettle();
       expect(find.text('Camera endpoint 1'), findsOneWidget);
+      expect(
+        find.text(
+          '192.168.1.25:8554 · Open TCP port only; identity unverified',
+        ),
+        findsOneWidget,
+      );
       await tester.scrollUntilVisible(
         find.text('Found 1 possible endpoint.'),
         -100,
@@ -657,21 +663,27 @@ void main() {
       if (call.method == 'getPhaseZeroState') return 'IDLE';
       if (call.method == 'discoverImouCandidates') {
         return <Map<String, Object?>>[
-          {'host': '192.168.1.25', 'port': 554},
-          {'host': '192.168.1.26', 'port': 8554},
+          {'host': '192.168.1.25', 'port': 554, 'source': 'ONVIF_REPLY'},
+          {'host': '192.168.1.26', 'port': 8554, 'source': 'RTSP_SERVICE'},
         ];
       }
       return null;
     });
     await tester.pumpWidget(const ANvrApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Detect Imou camera'));
+    await tester.tap(find.text('Find local camera endpoints'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Found 2 possible endpoints.'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Camera endpoint 2'),
       180,
       scrollable: find.byType(Scrollable).first,
+    );
+    expect(
+      find.text(
+        '192.168.1.26:8554 · RTSP service advertisement; identity unverified',
+      ),
+      findsOneWidget,
     );
     await tester.tap(find.text('Camera endpoint 2'));
     await tester.pumpAndSettle();
@@ -681,6 +693,12 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Camera endpoint 1'), findsOneWidget);
+    expect(
+      find.text(
+        '192.168.1.25:554 · ONVIF reply; RTSP port proposed; identity unverified',
+      ),
+      findsOneWidget,
+    );
     await tester.scrollUntilVisible(
       find.text('Camera endpoint 2'),
       100,
@@ -705,7 +723,7 @@ void main() {
     });
     await tester.pumpWidget(const ANvrApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Detect Imou camera'));
+    await tester.tap(find.text('Find local camera endpoints'));
     await tester.pumpAndSettle();
     expect(
       find.textContaining('No camera endpoint found on local RTSP ports'),

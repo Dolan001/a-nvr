@@ -153,10 +153,13 @@ class MainActivity : FlutterActivity() {
                         Thread({
                             val candidates = try {
                                 val onvif = OnvifDiscovery.findCandidates(applicationContext)
-                                    .map { NsdRtspDiscovery.Candidate(it, 554) }
-                                (onvif + NsdRtspDiscovery.findCandidates(applicationContext) +
-                                    LanRtspDiscovery.findCandidates(applicationContext))
-                                    .distinctBy { it.address to it.port }
+                                    .map { Triple(it, 554, "ONVIF_REPLY") }
+                                val nsd = NsdRtspDiscovery.findCandidates(applicationContext)
+                                    .map { Triple(it.address, it.port, "RTSP_SERVICE") }
+                                val tcp = LanRtspDiscovery.findCandidates(applicationContext)
+                                    .map { Triple(it.address, it.port, "TCP_PORT") }
+                                (onvif + nsd + tcp)
+                                    .distinctBy { it.first to it.second }
                                     .take(16)
                             } catch (error: OnvifDiscovery.DiscoveryException) {
                                 runOnUiThread {
@@ -174,8 +177,9 @@ class MainActivity : FlutterActivity() {
                             runOnUiThread {
                                 discovering.set(false)
                                 result.success(candidates.map { mapOf(
-                                    "host" to it.address,
-                                    "port" to it.port,
+                                    "host" to it.first,
+                                    "port" to it.second,
+                                    "source" to it.third,
                                 ) })
                             }
                         }, "a-nvr-onvif-probe").start()

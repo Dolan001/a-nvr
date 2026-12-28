@@ -42,8 +42,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   String _discoveryStatus = '';
   String _portProbeFeedback = '';
   String _eventProbeFeedback = '';
-  List<({String host, int port})> _candidates = [];
-  ({String host, int port})? _selectedCandidate;
+  List<({String host, int port, String source})> _candidates = [];
+  ({String host, int port, String source})? _selectedCandidate;
 
   @override
   void initState() {
@@ -289,12 +289,19 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
       final replies = await _channel.invokeListMethod<dynamic>(
         'discoverImouCandidates',
       );
-      final candidates = <({String host, int port})>[];
+      final candidates = <({String host, int port, String source})>[];
       for (final reply in replies ?? <dynamic>[]) {
         if (reply is Map && reply['host'] is String && reply['port'] is int) {
+          final source = switch (reply['source']) {
+            'ONVIF_REPLY' => 'ONVIF reply; RTSP port proposed',
+            'RTSP_SERVICE' => 'RTSP service advertisement',
+            'TCP_PORT' => 'Open TCP port only',
+            _ => 'Discovery method unknown',
+          };
           candidates.add((
             host: reply['host'] as String,
             port: reply['port'] as int,
+            source: source,
           ));
         }
       }
@@ -421,7 +428,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
     }
   }
 
-  void _selectCandidate(({String host, int port}) selected) {
+  void _selectCandidate(({String host, int port, String source}) selected) {
     _host.text = selected.host;
     _port.text = selected.port.toString();
     _path.text = '/cam/realmonitor?channel=1&subtype=0';
@@ -500,7 +507,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
           const SizedBox(height: 12),
           OutlinedButton(
             onPressed: _discoverImou,
-            child: const Text('Detect Imou camera'),
+            child: const Text('Find local camera endpoints'),
           ),
           if (_discoveryStatus.isNotEmpty) Text(_discoveryStatus),
           if (_candidates.isNotEmpty)
@@ -512,7 +519,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             ListTile(
               title: Text('Camera endpoint ${index + 1}'),
               subtitle: Text(
-                '${_candidates[index].host}:${_candidates[index].port}',
+                '${_candidates[index].host}:${_candidates[index].port} · ${_candidates[index].source}; identity unverified',
               ),
               trailing: _selectedCandidate == _candidates[index]
                   ? const Icon(Icons.check)
