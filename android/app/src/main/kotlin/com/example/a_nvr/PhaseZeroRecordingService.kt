@@ -156,6 +156,7 @@ class PhaseZeroRecordingService : Service() {
                 result == -6 -> "RTSP_OPEN_FAILED"
                 result == -7 -> "STREAM_INFO_FAILED"
                 result == -8 -> "NO_VIDEO_PACKETS"
+                result == -9 -> "SHORT_CAPTURE"
                 else -> "CAPTURE_FAILED"
             })
         } catch (_: UnsatisfiedLinkError) {

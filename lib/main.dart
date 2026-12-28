@@ -35,6 +35,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   String _state = 'IDLE';
   String _testFeedback = '';
   String _clipProbeFeedback = '';
+  String _decodeFeedback = '';
+  String _playbackFeedback = '';
   String _discoveryStatus = '';
   List<({String host, int port})> _candidates = [];
   ({String host, int port})? _selectedCandidate;
@@ -71,6 +73,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             ? 'RTSP opened, but video stream details were unavailable.'
             : _state == 'NO_VIDEO_PACKETS'
             ? 'RTSP opened, but no video packets were written.'
+            : _state == 'SHORT_CAPTURE'
+            ? 'The stream ended before the 30-second test had enough video. The partial file remains unverified.'
             : _state == 'QUEUED' ||
                   _state == 'CONNECTING' ||
                   _state == 'RUNNING_UNVERIFIED'
@@ -183,6 +187,68 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
     } on MissingPluginException {
       if (mounted) {
         setState(() => _clipProbeFeedback = 'Clip check unavailable.');
+      }
+    }
+  }
+
+  Future<void> _decodeNewestClip() async {
+    setState(
+      () => _decodeFeedback = 'Decoding the private clip on this phone…',
+    );
+    try {
+      final outcome = await _channel.invokeMethod<String>(
+        'decodeNewestPhaseZeroClip',
+      );
+      if (!mounted) return;
+      setState(() {
+        _decodeFeedback = switch (outcome) {
+          'DECODE_OK' =>
+            'Newest private clip decoded on this phone with at least 25 seconds of video. Visual playback and seeking remain unverified.',
+          'DECODE_SHORT' =>
+            'The clip decoded, but its video spans less than 25 seconds.',
+          'DECODE_FAILED' =>
+            'The phone could not decode the complete private clip.',
+          'NO_PENDING_CLIP' => 'No private test clip was found.',
+          _ => 'Clip decode check unavailable.',
+        };
+      });
+    } on PlatformException catch (error) {
+      if (mounted) {
+        setState(
+          () => _decodeFeedback = error.code == 'BUSY'
+              ? 'Wait for the active test or clip check to finish.'
+              : 'Clip decode check unavailable.',
+        );
+      }
+    } on MissingPluginException {
+      if (mounted) {
+        setState(() => _decodeFeedback = 'Clip decode check unavailable.');
+      }
+    }
+  }
+
+  Future<void> _playNewestClip() async {
+    try {
+      await _channel.invokeMethod<String>('playNewestPhaseZeroClip');
+      if (mounted) {
+        setState(
+          () => _playbackFeedback =
+              'Private playback opened. Close it to return to this test screen.',
+        );
+      }
+    } on PlatformException catch (error) {
+      if (mounted) {
+        setState(
+          () => _playbackFeedback = switch (error.code) {
+            'BUSY' => 'Finish the active test before playback.',
+            'NO_PENDING_CLIP' => 'No private test clip was found.',
+            _ => 'Private playback could not open.',
+          },
+        );
+      }
+    } on MissingPluginException {
+      if (mounted) {
+        setState(() => _playbackFeedback = 'Private playback is unavailable.');
       }
     }
   }
@@ -377,6 +443,16 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             child: const Text('Check newest private clip'),
           ),
           if (_clipProbeFeedback.isNotEmpty) Text(_clipProbeFeedback),
+          TextButton(
+            onPressed: _decodeNewestClip,
+            child: const Text('Decode newest private clip on phone'),
+          ),
+          if (_decodeFeedback.isNotEmpty) Text(_decodeFeedback),
+          TextButton(
+            onPressed: _playNewestClip,
+            child: const Text('Play newest private clip on phone'),
+          ),
+          if (_playbackFeedback.isNotEmpty) Text(_playbackFeedback),
           OutlinedButton(onPressed: _stop, child: const Text('Stop test')),
         ],
       ),

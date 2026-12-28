@@ -3,11 +3,13 @@
 #include <cstdint>
 #include <fcntl.h>
 #include <unistd.h>
+#include "phase0_completion.h"
 
 extern "C" {
 #include <libavcodec/codec_id.h>
 #include <libavformat/avformat.h>
 #include <libavutil/avutil.h>
+#include <libavutil/mathematics.h>
 #include <libavutil/time.h>
 }
 
@@ -41,6 +43,11 @@ static int record(WriterHandle *handle, const char *url, const char *local_addr,
     int video_index = -1;
     int packets_written = 0;
     int64_t first_packet_us = 0;
+    int64_t first_pts_us = 0;
+    int64_t last_pts_us = 0;
+    bool have_pts = false;
+    bool write_failed = false;
+    bool trailer_ok = false;
 
     if (!input) return -2;
     handle->end_us = av_gettime_relative() + int64_t(max_seconds + 15) * 1000000;
@@ -89,19 +96,32 @@ static int record(WriterHandle *handle, const char *url, const char *local_addr,
             continue;
         }
         if (first_packet_us == 0) first_packet_us = av_gettime_relative();
+        const int64_t packet_ts = packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts;
+        const bool packet_has_ts = packet_ts != AV_NOPTS_VALUE;
+        const int64_t packet_pts_us = packet_has_ts ?
+            av_rescale_q(packet_ts, input->streams[video_index]->time_base, AV_TIME_BASE_Q) : 0;
         packet->stream_index = 0;
         av_packet_rescale_ts(packet, input->streams[video_index]->time_base,
                              output->streams[0]->time_base);
         int write_result = av_interleaved_write_frame(output, packet);
         av_packet_unref(packet);
-        if (write_result < 0) break;
+        if (write_result < 0) {
+            write_failed = true;
+            break;
+        }
+        if (packet_has_ts) {
+            if (!have_pts || packet_pts_us < first_pts_us) first_pts_us = packet_pts_us;
+            if (!have_pts || packet_pts_us > last_pts_us) last_pts_us = packet_pts_us;
+            have_pts = true;
+        }
         ++packets_written;
         if (av_gettime_relative() - first_packet_us >= int64_t(max_seconds) * 1000000) break;
     }
-    if (packets_written == 0 && !handle->cancelled.load()) result = -8;
-    if (packets_written > 0 && av_write_trailer(output) >= 0) {
-        result = handle->cancelled.load() ? -4 : 0;
-    }
+    trailer_ok = packets_written > 0 && av_write_trailer(output) >= 0 &&
+                 !write_failed;
+    result = phase0_completion_result(handle->cancelled.load(), packets_written,
+        trailer_ok, first_packet_us ? av_gettime_relative() - first_packet_us : 0,
+        have_pts ? last_pts_us - first_pts_us : 0, max_seconds);
 
 done:
     av_packet_free(&packet);

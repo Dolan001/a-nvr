@@ -53,12 +53,7 @@ class MainActivity : FlutterActivity() {
                         }
                         Thread({
                             val outcome = try {
-                                val files = java.io.File(filesDir, "phase0").listFiles()
-                                    ?.filter { it.isFile &&
-                                        it.name.matches(Regex("[0-9a-f-]{36}\\.mkv\\.part")) }
-                                    ?: emptyList()
-                                val newest = files.maxWithOrNull(
-                                    compareBy<java.io.File> { it.lastModified() }.thenBy { it.name })
+                                val newest = PhaseZeroClipFiles.newest(filesDir)
                                 if (newest == null) "NO_PENDING_CLIP" else
                                     if (PhaseZeroClipProbe.check(newest))
                                         "CONTAINER_METADATA_OK" else "CONTAINER_PROBE_FAILED"
@@ -70,6 +65,38 @@ class MainActivity : FlutterActivity() {
                                 result.success(outcome)
                             }
                         }, "a-nvr-private-clip-probe").start()
+                    }
+                    "decodeNewestPhaseZeroClip" -> {
+                        val current = PhaseZeroRecordingService.state.get()
+                        if (current in setOf("QUEUED", "CONNECTING", "RUNNING_UNVERIFIED", "STOPPING") ||
+                            !probing.compareAndSet(false, true)) {
+                            result.error("BUSY", "A test or clip check is active.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val outcome = try {
+                                val newest = PhaseZeroClipFiles.newest(filesDir)
+                                if (newest == null) "NO_PENDING_CLIP" else
+                                    PhaseZeroClipDecoder.check(newest)
+                            } catch (_: Exception) {
+                                "DECODE_FAILED"
+                            }
+                            runOnUiThread {
+                                probing.set(false)
+                                result.success(outcome)
+                            }
+                        }, "a-nvr-private-clip-decoder").start()
+                    }
+                    "playNewestPhaseZeroClip" -> {
+                        val current = PhaseZeroRecordingService.state.get()
+                        if (current in setOf("QUEUED", "CONNECTING", "RUNNING_UNVERIFIED", "STOPPING")) {
+                            result.error("BUSY", "Finish the test before playback.", null)
+                        } else if (PhaseZeroClipFiles.newest(filesDir) == null) {
+                            result.error("NO_PENDING_CLIP", "No private test clip found.", null)
+                        } else {
+                            startActivity(Intent(this, PhaseZeroPlaybackActivity::class.java))
+                            result.success("OPENED")
+                        }
                     }
                     "discoverImouCandidates" -> {
                         if (!discovering.compareAndSet(false, true)) {

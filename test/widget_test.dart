@@ -117,11 +117,15 @@ void main() {
       find.widgetWithText(TextField, 'Camera password'),
       'private-test-value',
     );
+    tester.testTextInput.hide();
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Start 30-second test'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text('Start 30-second test'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Start 30-second test'));
     await tester.pumpAndSettle();
     expect(captured?['password'], 'private-test-value');
@@ -187,6 +191,35 @@ void main() {
     );
   });
 
+  testWidgets('short native capture is never shown as a completed clip', (
+    tester,
+  ) async {
+    var state = 'RUNNING_UNVERIFIED';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return state;
+      if (call.method == 'startPhaseZero') return 'QUEUED';
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Start 30-second test'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Start 30-second test'));
+    await tester.pumpAndSettle();
+    state = 'SHORT_CAPTURE';
+    await tester.tap(find.text('Refresh test result'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'The stream ended before the 30-second test had enough video. The partial file remains unverified.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('container check does not claim playback or healthy recording', (
     tester,
   ) async {
@@ -241,6 +274,56 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('on-phone decode result keeps visual playback unverified', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'decodeNewestPhaseZeroClip') return 'DECODE_OK';
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Decode newest private clip on phone'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Decode newest private clip on phone'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Newest private clip decoded on this phone with at least 25 seconds of video. Visual playback and seeking remain unverified.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('private playback opens only through native user action', (
+    tester,
+  ) async {
+    var opened = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'playNewestPhaseZeroClip') {
+        opened = true;
+        return 'OPENED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    expect(opened, isFalse);
+    await tester.scrollUntilVisible(
+      find.text('Play newest private clip on phone'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Play newest private clip on phone'));
+    await tester.pumpAndSettle();
+    expect(opened, isTrue);
   });
 
   testWidgets(
