@@ -13,7 +13,7 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 | 5–6 | DEFERRED | optional |
 
 ## Current next action
-Phase 0 only. Keep the private `.mkv.part` files untrusted; fresh clips passed bounded native capture, socket source check, metadata and owner-observed visual playback on the S10e, including one short locked-screen capture. Explicit Stop passed; seeking remains unverified. Next verify task swipe and interrupted-process recovery, then the second camera and required concurrent/event/network gates. The one-shot service does not publish completed recordings. Do not proceed to production UI until the gate has evidence.
+Phase 0 only. Keep the private `.mkv.part` files untrusted; fresh clips passed bounded native capture, socket source check, metadata and owner-observed visual playback on the S10e, including one short locked-screen and one task-swipe capture. Explicit Stop and controlled process-death classification passed; seeking and file repair remain unverified. Next test no-WAN Wi-Fi, then the second camera and required concurrent/event/manual-hotspot gates. The one-shot service does not publish completed recordings. Do not proceed to production UI until the gate has evidence.
 
 The owner confirmed the video played in A-NVR was the Imou Ranger 2 view. This is owner-observed identity evidence for that endpoint, not an authenticated device-identity handshake or proof of Meari capability.
 
@@ -188,6 +188,17 @@ Automatic approval review rejected an attempt to print and temporarily store the
 | Force-stop after completed Stop | PASS (limited lifecycle) | `adb shell am force-stop com.example.a_nvr`, exit 0, left no app process or capture service. Reopening MainActivity, exit 0, restored private fixed result `STOPPED` and did not start a service. This tests explicit stop behavior after an already stopped run, not active-recording process death |
 
 The Imou identity for the played test clip is owner-confirmed visually. The Phase 0 spike still supports only one bounded 30-second camera test; dual ingest, camera-native event feed, manual hotspot and long unattended background tests remain open.
+
+## Phase 0 recent-task swipe and stale-state reconciliation — 28 December 2026
+
+| Check | Status | Evidence / remaining work |
+|---|---|---|
+| Owner recent-task swipe during Imou capture | PASS (short capture and playback) | Owner started a 30-second Imou test, swiped only A-NVR from Recents, waited about 40 seconds and reopened it. The screen reported `CONTAINER_METADATA_OK`; later app-private journal held the same fixed code, no capture service remained, and a new 6,857,116-byte `.mkv.part` was present. Owner then opened the newest clip and reported visible video through `Playback completed`. An earlier journal read caught `RUNNING_UNVERIFIED` before the final result; that was an intermediate observation and does not establish a failure. No long task-swipe reliability claim |
+| Stale transient state on status request | PASS (unit/build/install; physical fault injection below) | New policy maps a transient `CONNECTING`/`RUNNING_UNVERIFIED`/`STOPPING` state to `INTERRUPTED` if the native service is absent; `QUEUED` is exempt during legal startup. Flutter shows an explicit interrupted/partial-file message. Pure Java policy assertions compiled/ran, exit 0; Flutter tests 16/16 and analysis exit 0; offline arm64 Gradle build, APK 16 KB alignment, S10e install and launch exit 0 |
+
+## Phase 0 controlled process-death check — 28 December 2026
+
+The first test-only `run-as kill` command returned `unknown pid` (exit 1) and did not interrupt the 30-second run. No result was attributed to that failed injection. For the next owner-started test, a bounded local script watched only the app-private fixed state code and issued Android's package-targeted `am crash com.example.a_nvr` immediately when it reached `RUNNING_UNVERIFIED`; the command exited 0. After the crash no A-NVR capture service remained, the private journal still held `RUNNING_UNVERIFIED`, and the new 6,627,041-byte output remained `.mkv.part`. On reopening, the owner observed `INTERRUPTED`; the private journal also held `INTERRUPTED`, and no recorder service restarted. This is PASS for one controlled process-death classification and explicit-restart policy, not proof of automatic file repair, valid playback of the interrupted prefix or long-run recovery. No media or credentials left the phone.
 
 ### Router model evidence — 27 December 2026
 

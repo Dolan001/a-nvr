@@ -17,5 +17,12 @@ public final class PhaseZeroStatePolicyTest {
         equal("STOPPED", PhaseZeroStatePolicy.afterWorkerExit("STOPPING", true));
         equal("INTERRUPTED", PhaseZeroStatePolicy.afterWorkerExit("RUNNING_UNVERIFIED", false));
         equal("SHORT_CAPTURE", PhaseZeroStatePolicy.afterWorkerExit("SHORT_CAPTURE", false));
+        equal("RUNNING_UNVERIFIED",
+            PhaseZeroStatePolicy.whenServiceAbsent("RUNNING_UNVERIFIED", true));
+        equal("INTERRUPTED",
+            PhaseZeroStatePolicy.whenServiceAbsent("RUNNING_UNVERIFIED", false));
+        equal("QUEUED", PhaseZeroStatePolicy.whenServiceAbsent("QUEUED", false));
+        equal("CONTAINER_METADATA_OK",
+            PhaseZeroStatePolicy.whenServiceAbsent("CONTAINER_METADATA_OK", false));
     }
 }

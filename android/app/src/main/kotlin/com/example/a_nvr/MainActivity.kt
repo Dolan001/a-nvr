@@ -44,7 +44,7 @@ class MainActivity : FlutterActivity() {
                         "androidApi" to Build.VERSION.SDK_INT,
                         "ffmpegLoaded" to loadFfmpegLibraries(),
                     ))
-                    "getPhaseZeroState" -> result.success(PhaseZeroRecordingService.state.get())
+                    "getPhaseZeroState" -> result.success(PhaseZeroRecordingService.reconciledState())
                     "probeExistingPhaseZeroClip" -> {
                         val current = PhaseZeroRecordingService.state.get()
                         if (current in setOf("QUEUED", "CONNECTING", "RUNNING_UNVERIFIED", "STOPPING") ||

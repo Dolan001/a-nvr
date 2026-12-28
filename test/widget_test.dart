@@ -86,6 +86,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Capture state: INTERRUPTED'), findsOneWidget);
     expect(find.text('Recording unverified'), findsOneWidget);
+    expect(
+      find.text('Capture was interrupted. Any private .mkv.part file remains untrusted.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('manual refresh confirms an unchanged native state', (tester) async {

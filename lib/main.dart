@@ -76,6 +76,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             ? 'RTSP opened, but no video packets were written.'
             : _state == 'SHORT_CAPTURE'
             ? 'The stream ended before the 30-second test had enough video. The partial file remains unverified.'
+            : _state == 'INTERRUPTED'
+            ? 'The test was interrupted before a verified result. Its private partial file is not a completed recording; start a new test when ready.'
             : _state == 'QUEUED' ||
                   _state == 'CONNECTING' ||
                   _state == 'RUNNING_UNVERIFIED'
@@ -384,6 +386,10 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
           ),
           const SizedBox(height: 16),
           Text('Capture state: $_state'),
+          if (_state == 'INTERRUPTED')
+            const Text(
+              'Capture was interrupted. Any private .mkv.part file remains untrusted.',
+            ),
           if (_state == 'RUNNING_UNVERIFIED')
             const Text(
               'Test in progress; no clip result yet. Motion alerts from other camera apps do not control this 30-second test.',

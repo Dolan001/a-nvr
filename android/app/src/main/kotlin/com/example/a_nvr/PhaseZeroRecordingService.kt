@@ -21,6 +21,7 @@ import android.os.PowerManager
 import java.net.Inet4Address
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.CopyOnWriteArraySet
 
 /** A single, bounded Phase 0 experiment. It never publishes a media file as healthy. */
@@ -35,6 +36,7 @@ class PhaseZeroRecordingService : Service() {
         private const val NOTIFICATION_ID = 1001
         val pending = AtomicReference<Request?>(null)
         val state = AtomicReference("IDLE")
+        private val serviceActive = AtomicBoolean(false)
         private var statePrefs: SharedPreferences? = null
         private val stateListeners = CopyOnWriteArraySet<(String) -> Unit>()
         private val mainHandler = Handler(Looper.getMainLooper())
@@ -54,6 +56,13 @@ class PhaseZeroRecordingService : Service() {
             state.set(value)
             statePrefs?.edit()?.putString("state", value)?.apply()
             mainHandler.post { stateListeners.forEach { it(value) } }
+        }
+
+        fun reconciledState(): String {
+            val current = state.get()
+            val reconciled = PhaseZeroStatePolicy.whenServiceAbsent(current, serviceActive.get())
+            if (reconciled != current) publishState(reconciled)
+            return reconciled
         }
 
         fun addStateListener(listener: (String) -> Unit) {
@@ -80,6 +89,7 @@ class PhaseZeroRecordingService : Service() {
     override fun onCreate() {
         super.onCreate()
         initializeState(this)
+        serviceActive.set(true)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -236,6 +246,7 @@ class PhaseZeroRecordingService : Service() {
     }
 
     override fun onDestroy() {
+        serviceActive.set(false)
         cancelled.set(true)
         synchronized(nativeLock) { if (handle != 0L) NativeWriter.cancel(handle) }
         publishState(PhaseZeroStatePolicy.afterWorkerExit(state.get(), explicitStop.get()))

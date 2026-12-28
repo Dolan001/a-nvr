@@ -19,4 +19,9 @@ public final class PhaseZeroStatePolicy {
         if (!isTransient(current)) return current;
         return explicitStop ? "STOPPED" : "INTERRUPTED";
     }
+
+    public static String whenServiceAbsent(String current, boolean serviceActive) {
+        if (serviceActive || "QUEUED".equals(current)) return current;
+        return isTransient(current) ? "INTERRUPTED" : current;
+    }
 }
