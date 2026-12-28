@@ -35,29 +35,93 @@ public final class OnvifProbeXml {
         return builder.parse(new ByteArrayInputStream(bytes));
     }
 
+    public static boolean hasProbeMatch(byte[] bytes) {
+        try {
+            Document document = parse(bytes);
+            return document != null && (document.getElementsByTagNameNS(
+                "http://schemas.xmlsoap.org/ws/2005/04/discovery", "ProbeMatch").getLength() > 0 ||
+                document.getElementsByTagNameNS(
+                    "http://docs.oasis-open.org/ws-dd/ns/discovery/2009/01", "ProbeMatch")
+                    .getLength() > 0);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     public static String deviceXAddr(byte[] bytes, String expectedHost) {
         try {
             Document document = parse(bytes);
             if (document == null || expectedHost == null) return null;
-            NodeList matches = document.getElementsByTagNameNS(
-                "http://schemas.xmlsoap.org/ws/2005/04/discovery", "ProbeMatch");
-            if (matches.getLength() != 1) return null;
-            NodeList addresses = ((Element) matches.item(0)).getElementsByTagNameNS(
-                "http://schemas.xmlsoap.org/ws/2005/04/discovery", "XAddrs");
-            if (addresses.getLength() != 1) return null;
-            String[] values = addresses.item(0).getTextContent().trim().split("\\s+");
-            for (String value : values) {
-                URI uri = URI.create(value);
-                if ("http".equalsIgnoreCase(uri.getScheme()) &&
-                    expectedHost.equals(uri.getHost()) && uri.getRawUserInfo() == null &&
-                    uri.getRawQuery() == null && uri.getRawFragment() == null &&
-                    uri.getPort() <= 65535 && uri.getPort() != 0 &&
-                    uri.getRawPath() != null && uri.getRawPath().startsWith("/")) {
-                    return uri.toASCIIString();
+            String[] discoveryNamespaces = {
+                "http://schemas.xmlsoap.org/ws/2005/04/discovery",
+                "http://docs.oasis-open.org/ws-dd/ns/discovery/2009/01"
+            };
+            for (String namespace : discoveryNamespaces) {
+                NodeList matches = document.getElementsByTagNameNS(namespace, "ProbeMatch");
+                for (int i = 0; i < matches.getLength(); i++) {
+                    NodeList addresses = ((Element) matches.item(i))
+                        .getElementsByTagNameNS(namespace, "XAddrs");
+                    for (int j = 0; j < addresses.getLength(); j++) {
+                        String[] values = addresses.item(j).getTextContent().trim().split("\\s+");
+                        for (String value : values) {
+                            try {
+                                URI uri = URI.create(value);
+                                if ("http".equalsIgnoreCase(uri.getScheme()) &&
+                                    expectedHost.equals(uri.getHost()) && uri.getRawUserInfo() == null &&
+                                    uri.getRawQuery() == null && uri.getRawFragment() == null &&
+                                    uri.getPort() <= 65535 && uri.getPort() != 0 &&
+                                    uri.getRawPath() != null && uri.getRawPath().startsWith("/")) {
+                                    return uri.toASCIIString();
+                                }
+                            } catch (IllegalArgumentException ignored) { }
+                        }
+                    }
                 }
             }
         } catch (Exception ignored) { }
         return null;
+    }
+
+    public static String endpointProblem(byte[] bytes, String expectedHost) {
+        try {
+            Document document = parse(bytes);
+            if (document == null) return "ONVIF_REPLY_INVALID_XML";
+            boolean sawMatch = false;
+            boolean sawAddress = false;
+            boolean differentHost = false;
+            boolean httpsOnly = false;
+            String[] discoveryNamespaces = {
+                "http://schemas.xmlsoap.org/ws/2005/04/discovery",
+                "http://docs.oasis-open.org/ws-dd/ns/discovery/2009/01"
+            };
+            for (String namespace : discoveryNamespaces) {
+                NodeList matches = document.getElementsByTagNameNS(namespace, "ProbeMatch");
+                sawMatch |= matches.getLength() > 0;
+                for (int i = 0; i < matches.getLength(); i++) {
+                    NodeList addresses = ((Element) matches.item(i))
+                        .getElementsByTagNameNS(namespace, "XAddrs");
+                    sawAddress |= addresses.getLength() > 0;
+                    for (int j = 0; j < addresses.getLength(); j++) {
+                        for (String value : addresses.item(j).getTextContent().trim().split("\\s+")) {
+                            try {
+                                URI uri = URI.create(value);
+                                if (uri.getHost() != null && !expectedHost.equals(uri.getHost()))
+                                    differentHost = true;
+                                if (expectedHost.equals(uri.getHost()) &&
+                                    "https".equalsIgnoreCase(uri.getScheme())) httpsOnly = true;
+                            } catch (IllegalArgumentException ignored) { }
+                        }
+                    }
+                }
+            }
+            if (!sawMatch) return "ONVIF_REPLY_INVALID_XML";
+            if (!sawAddress) return "ONVIF_REPLY_NO_XADDR";
+            if (differentHost) return "ONVIF_REPLY_DIFFERENT_HOST";
+            if (httpsOnly) return "ONVIF_REPLY_HTTPS_ONLY";
+            return "ONVIF_REPLY_NO_SAFE_ENDPOINT";
+        } catch (Exception ignored) {
+            return "ONVIF_REPLY_INVALID_XML";
+        }
     }
 
     public static String classifyServices(byte[] bytes) {

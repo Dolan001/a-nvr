@@ -25,6 +25,8 @@ internal object OnvifEventServiceProbe {
         val wifi = context.getSystemService(WifiManager::class.java)
         val lock = wifi.createMulticastLock("A-NVR-event-probe")
         lock.setReferenceCounted(false)
+        var sawTargetReply = false
+        var endpointProblem = "ONVIF_REPLY_NO_SAFE_ENDPOINT"
         val deviceUrl = try {
             lock.acquire()
             DatagramSocket(null).use { socket ->
@@ -32,10 +34,14 @@ internal object OnvifEventServiceProbe {
                 socket.bind(InetSocketAddress(0))
                 network.bindSocket(socket)
                 socket.soTimeout = 350
-                val probe = """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery"><s:Header><a:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</a:Action><a:MessageID>uuid:${UUID.randomUUID()}</a:MessageID><a:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</a:To></s:Header><s:Body><d:Probe/></s:Body></s:Envelope>"""
-                val bytes = probe.toByteArray(StandardCharsets.UTF_8)
-                socket.send(DatagramPacket(bytes, bytes.size,
-                    InetAddress.getByName("239.255.255.250"), 3702))
+                val probeTypes = listOf("", "<d:Types>tds:Device</d:Types>",
+                    "<d:Types>dn:NetworkVideoTransmitter</d:Types>")
+                val multicast = InetAddress.getByName("239.255.255.250")
+                for (types in probeTypes) {
+                    val probe = """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:dn="http://www.onvif.org/ver10/network/wsdl"><s:Header><a:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</a:Action><a:MessageID>uuid:${UUID.randomUUID()}</a:MessageID><a:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</a:To></s:Header><s:Body><d:Probe>$types</d:Probe></s:Body></s:Envelope>"""
+                    val bytes = probe.toByteArray(StandardCharsets.UTF_8)
+                    socket.send(DatagramPacket(bytes, bytes.size, multicast, 3702))
+                }
                 val deadline = SystemClock.elapsedRealtime() + 3500
                 var replies = 0
                 var found: String? = null
@@ -45,7 +51,13 @@ internal object OnvifEventServiceProbe {
                     try { socket.receive(reply) } catch (_: java.net.SocketTimeoutException) { continue }
                     replies++
                     if (reply.address.hostAddress != targetHost) continue
+                    if (!OnvifProbeXml.hasProbeMatch(buffer.copyOf(reply.length))) continue
+                    sawTargetReply = true
                     found = OnvifProbeXml.deviceXAddr(buffer.copyOf(reply.length), targetHost)
+                    if (found == null) {
+                        endpointProblem = OnvifProbeXml.endpointProblem(
+                            buffer.copyOf(reply.length), targetHost)
+                    }
                 }
                 found
             }
@@ -55,7 +67,7 @@ internal object OnvifEventServiceProbe {
             return "PROBE_FAILED"
         } finally {
             if (lock.isHeld) lock.release()
-        } ?: return "NO_ONVIF_DEVICE_ENDPOINT"
+        } ?: return if (sawTargetReply) endpointProblem else "NO_ONVIF_REPLY"
 
         val connection = try {
             (network.openConnection(URL(deviceUrl)) as HttpURLConnection).apply {

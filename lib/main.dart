@@ -387,8 +387,18 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             'ONVIF device response did not list an event service. Other local event methods remain unknown.',
           'AUTH_REQUIRED' =>
             'ONVIF device service requires authentication. Event capability remains unknown.',
-          'NO_ONVIF_DEVICE_ENDPOINT' =>
-            'No matching ONVIF device endpoint answered discovery. Event capability remains unknown.',
+          'NO_ONVIF_REPLY' =>
+            'The selected camera did not answer this ONVIF discovery check. Event capability remains unknown.',
+          'ONVIF_REPLY_NO_SAFE_ENDPOINT' =>
+            'The selected camera answered discovery but did not provide a usable same-camera device endpoint. Event capability remains unknown.',
+          'ONVIF_REPLY_DIFFERENT_HOST' =>
+            'The camera advertised a device address different from the selected endpoint. A-NVR did not contact it; event capability remains unknown.',
+          'ONVIF_REPLY_HTTPS_ONLY' =>
+            'The camera advertised only an HTTPS device endpoint. This diagnostic cannot verify it; event capability remains unknown.',
+          'ONVIF_REPLY_NO_XADDR' =>
+            'The camera answered discovery without a device-service address. Event capability remains unknown.',
+          'ONVIF_REPLY_INVALID_XML' =>
+            'The camera reply could not be parsed safely. Event capability remains unknown.',
           'NO_WIFI' => 'Connect the phone to the camera Wi-Fi network first.',
           _ => 'ONVIF event-service check was inconclusive.',
         };

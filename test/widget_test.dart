@@ -177,6 +177,58 @@ void main() {
     );
   });
 
+  testWidgets('missing ONVIF reply leaves event capability unknown', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'probeOnvifEventService') return 'NO_ONVIF_REPLY';
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Check camera ONVIF event service'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Check camera ONVIF event service'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'The selected camera did not answer this ONVIF discovery check. Event capability remains unknown.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('ONVIF reply with another host is not contacted or trusted', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'probeOnvifEventService') {
+        return 'ONVIF_REPLY_DIFFERENT_HOST';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Check camera ONVIF event service'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Check camera ONVIF event service'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'The camera advertised a device address different from the selected endpoint. A-NVR did not contact it; event capability remains unknown.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('manual refresh confirms an unchanged native state', (
     tester,
   ) async {
