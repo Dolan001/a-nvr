@@ -133,6 +133,15 @@ The owner saw `RUNNING_UNVERIFIED` after the test. On the connected S10e, the vi
 |---|---|---|
 | Native-to-visible-UI state updates | PASS (widget/build; live transition NOT RUN) | The service now publishes only fixed state codes to optional listeners; `MainActivity` attaches a listener while resumed and removes it on pause. Flutter receives an event and updates the state without polling. The started native service continues independently of the Activity or MethodChannel. `flutter test`, exit 0, ten tests including a native-to-Dart state event; `flutter analyze`, exit 0; offline arm64 Gradle `assembleDebug`, exit 0; S10e install/launch, exit 0; APK 16 KB zip alignment check, exit 0. A new camera test is needed to verify a physical `RUNNING_UNVERIFIED` to terminal-state transition while the screen stays open |
 
+## Phase 0 motion notification clarification — 28 December 2026
+
+Owner confirmed that a movement alert labeled `LC` is issued by **OmniNVR** (the Android notification settings page identified the app). This is independent of A-NVR. The Phase 0 A-NVR APK has only a foreground `A-NVR capture test` notification and a bounded continuous RTSP writer; no camera event subscription, motion detector, phone notification interception or event-only recording is implemented. The prior S10e result after manual Refresh was `CONTAINER_METADATA_OK`; `RUNNING_UNVERIFIED` is a temporary writer state, not an error or proof of event capture. Do not use OmniNVR notifications as evidence for EV gates or substitute them for authenticated camera-native events.
+
+| Check | Status | Evidence / remaining work |
+|---|---|---|
+| Notification source attribution | PASS (owner check) | Owner long-pressed the movement alert and identified OmniNVR on Android's notification settings page. No notification content, address, credential or media was copied into Git |
+| Fresh S10e inspection and end-to-end event test | BLOCKED | An ADB metadata-only check was rejected before execution because automatic approval review hit a usage limit; no alternate route was used. Current notification source is confirmed by the owner, but the latest A-NVR state, native event capability and actual event media were NOT RUN. Resume device tests when approval review is available |
+
 Automatic approval review rejected an attempt to print and temporarily store the actual OmniNVR camera addresses for comparison, citing private-IP exposure. The safer count-only comparison above completed; no addresses were shared or committed.
 
 ### Router model evidence — 27 December 2026
