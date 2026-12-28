@@ -5,7 +5,7 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 
 | Phase | Status | Evidence |
 |---|---|---|
-| 0 | BLOCKED | Fresh S10e test passed native bounded capture, route source check, container metadata and owner-observed visual playback. Exact camera identity, background/event/dual-camera/offline gates remain unverified |
+| 0 | BLOCKED | Fresh S10e tests passed bounded capture, route source check, metadata and owner-observed visual playback, including one short locked-screen run. Exact camera identity, long background/event/dual-camera/offline gates remain unverified |
 | 1 | NOT RUN | pending |
 | 2 | NOT RUN | pending |
 | 3 | NOT RUN | pending |
@@ -13,7 +13,7 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 | 5–6 | DEFERRED | optional |
 
 ## Current next action
-Phase 0 only. Keep the private `.mkv.part` files untrusted; a fresh clip passed bounded native capture, socket source check, metadata and owner-observed visual playback on the S10e. Seeking remains unverified. Next verify cancellation, screen lock and recovery, then the second camera and required concurrent/event/network gates. The one-shot service does not publish completed recordings. Do not proceed to production UI until the gate has evidence.
+Phase 0 only. Keep the private `.mkv.part` files untrusted; fresh clips passed bounded native capture, socket source check, metadata and owner-observed visual playback on the S10e, including one short locked-screen capture. Seeking remains unverified. Next verify cancellation, task swipe and recovery, then the second camera and required concurrent/event/network gates. The one-shot service does not publish completed recordings. Do not proceed to production UI until the gate has evidence.
 
 ## Phase 0 evidence — 26 December 2026
 
@@ -171,6 +171,8 @@ A fresh owner-started run then began on the revised APK at about 11:50 local tim
 The owner then opened A-NVR's private playback screen. Android's focused Activity was `PhaseZeroPlaybackActivity`; a separate temporary debugger attachment read only its allowlisted status text, `Playback completed` (Java tool exit 0), and the owner independently reported that video visibly played and completed. The debugger port was removed. This is a PASS for visual playback of the newest private test clip on the S10e, not a production healthy-file publish, seeking test, recording library or long-run reliability result. The next owner-started test will lock the screen during capture to check service independence.
 
 The owner started another capture for a background check at about 11:58 local time. A-NVR's foreground service was observed active about 24 seconds after its start; an ADB power-key action was sent near the end of the bounded run. Afterward the service had stopped, a new private `.mkv.part` was 6,775,556 bytes, and the fixed native state again read `CONTAINER_METADATA_OK` (Java debugger tool exit 0; temporary port removed). The later power check reported `mWakefulness=Awake` and the screen on. Because the screen's noninteractive state was not observed during capture, mark this locked-screen gate **NOT RUN conclusively**, despite the successful clip result. A follow-up test asks the owner to lock immediately after Start and leave it locked for 45 seconds.
+
+The owner completed that immediate-lock test at about 12:00 local time and confirmed the S10e stayed locked for 45 seconds. During the run, `dumpsys power` reported `mWakefulness=Dozing` while Android still reported `PhaseZeroRecordingService` as an active foreground service (about 26 seconds after its start). Its newest private `.mkv.part` was 6,291,456 bytes at that observation; after the service stopped, the phone was still Dozing, the file was 7,860,838 bytes, and the fixed native state read `CONTAINER_METADATA_OK` (temporary Java debugger tool exit 0; port removed). The owner opened this newest clip and reported visible playback to completion; a separate allowlisted debugger check observed `Playback started` then `Playback completed` (both Java tool calls exit 0; port removed). This is PASS for bounded Phase 0 locked-screen capture, metadata and visual playback on this S10e/Wi-Fi path. Task swipe, longer unattended recording, no-WAN/manual hotspot, event capture and dual-camera background tests remain NOT RUN; no general background reliability claim is made.
 
 Automatic approval review rejected an attempt to print and temporarily store the actual OmniNVR camera addresses for comparison, citing private-IP exposure. The safer count-only comparison above completed; no addresses were shared or committed.
 
