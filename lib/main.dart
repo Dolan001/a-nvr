@@ -139,6 +139,13 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   }
 
   Future<void> _start() async {
+    if (_username.text.isNotEmpty && _password.text.isEmpty) {
+      setState(
+        () => _testFeedback =
+            'Enter the camera device password again. A-NVR clears it after each accepted test.',
+      );
+      return;
+    }
     setState(() => _testFeedback = 'Sending test request…');
     final args = <String, Object?>{
       'host': _host.text.trim(),
@@ -184,6 +191,13 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   }
 
   Future<void> _startLive() async {
+    if (_username.text.isNotEmpty && _password.text.isEmpty) {
+      setState(
+        () => _liveFeedback =
+            'Enter the camera device password again. A-NVR clears it after each accepted test.',
+      );
+      return;
+    }
     setState(() => _liveFeedback = 'Opening bounded live view test…');
     try {
       await _channel
@@ -612,7 +626,11 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             obscureText: true,
             enableSuggestions: false,
             autocorrect: false,
-            decoration: const InputDecoration(labelText: 'Camera password'),
+            decoration: const InputDecoration(
+              labelText: 'Camera password',
+              helperText:
+                  'Re-enter after selecting an endpoint or starting a test.',
+            ),
           ),
           DropdownButtonFormField<String>(
             initialValue: _routeMode,

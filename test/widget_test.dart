@@ -317,6 +317,45 @@ void main() {
     expect(find.text('Refresh test result'), findsOneWidget);
   });
 
+  testWidgets('missing password after endpoint selection does not start', (
+    tester,
+  ) async {
+    var recordingCalls = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'startPhaseZero') recordingCalls++;
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera username'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Camera username'),
+      'device-user',
+    );
+    tester.testTextInput.hide();
+    await tester.scrollUntilVisible(
+      find.text('Start 30-second test'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Start 30-second test'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start 30-second test'));
+    await tester.pumpAndSettle();
+    expect(recordingCalls, 0);
+    expect(
+      find.text(
+        'Enter the camera device password again. A-NVR clears it after each accepted test.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('long recording selection reaches native request', (
     tester,
   ) async {
