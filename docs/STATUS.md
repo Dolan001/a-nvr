@@ -13,7 +13,7 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 | 5–6 | DEFERRED | optional |
 
 ## Current next action
-Phase 0 only. Keep the private `.mkv.part` files untrusted; fresh clips passed bounded native capture, socket source check, metadata and owner-observed visual playback on the S10e, including one short locked-screen and one task-swipe capture. Explicit Stop and controlled process-death classification passed; seeking and file repair remain unverified. Next test no-WAN Wi-Fi, then the second camera and required concurrent/event/manual-hotspot gates. The one-shot service does not publish completed recordings. Do not proceed to production UI until the gate has evidence.
+Phase 0 only. Keep the private `.mkv.part` files untrusted; fresh clips passed bounded native capture, socket source check, metadata and owner-observed visual playback on the S10e, including one short locked-screen, one task-swipe and one no-WAN Wi-Fi capture. Explicit Stop and controlled process-death classification passed; seeking and file repair remain unverified. Next probe the second camera and required concurrent/event/manual-hotspot gates. The one-shot service does not publish completed recordings. Do not proceed to production UI until the gate has evidence.
 
 The owner confirmed the video played in A-NVR was the Imou Ranger 2 view. This is owner-observed identity evidence for that endpoint, not an authenticated device-identity handshake or proof of Meari capability.
 
@@ -189,6 +189,8 @@ Automatic approval review rejected an attempt to print and temporarily store the
 
 The Imou identity for the played test clip is owner-confirmed visually. The Phase 0 spike still supports only one bounded 30-second camera test; dual ingest, camera-native event feed, manual hotspot and long unattended background tests remain open.
 
+The [Android connected-device foreground service guidance](https://developer.android.com/develop/background-work/services/fgs/service-types) identifies ongoing interaction with a network-connected external device as the use case and lists `FOREGROUND_SERVICE_CONNECTED_DEVICE` plus a qualifying network permission. A-NVR declares that service type and permission, and uses `CHANGE_WIFI_MULTICAST_STATE` for its implemented ONVIF discovery plus `CHANGE_NETWORK_STATE` for network selection. The S10e/API 31 accepted and ran the foreground service during real capture. API 34+ prerequisite enforcement and distribution-policy review remain NOT RUN; the S10e result alone is not a 24-hour eligibility proof.
+
 ## Phase 0 recent-task swipe and stale-state reconciliation — 28 December 2026
 
 | Check | Status | Evidence / remaining work |
@@ -199,6 +201,26 @@ The Imou identity for the played test clip is owner-confirmed visually. The Phas
 ## Phase 0 controlled process-death check — 28 December 2026
 
 The first test-only `run-as kill` command returned `unknown pid` (exit 1) and did not interrupt the 30-second run. No result was attributed to that failed injection. For the next owner-started test, a bounded local script watched only the app-private fixed state code and issued Android's package-targeted `am crash com.example.a_nvr` immediately when it reached `RUNNING_UNVERIFIED`; the command exited 0. After the crash no A-NVR capture service remained, the private journal still held `RUNNING_UNVERIFIED`, and the new 6,627,041-byte output remained `.mkv.part`. On reopening, the owner observed `INTERRUPTED`; the private journal also held `INTERRUPTED`, and no recorder service restarted. This is PASS for one controlled process-death classification and explicit-restart policy, not proof of automatic file repair, valid playback of the interrupted prefix or long-run recovery. No media or credentials left the phone.
+
+## Phase 0 Wi-Fi without WAN — 28 December 2026
+
+The owner disconnected only the router WAN cable, kept router power/Wi-Fi and both cameras on, and turned off S10e mobile data. ADB over USB remained available; `settings get global mobile_data` returned `0`, Wi-Fi reported enabled, and an on-phone ping to the owner-supplied router LAN gateway exited 0. The owner started an Imou 30-second test in this state. A-NVR returned `CONTAINER_METADATA_OK`, confirmed by its fixed app-private journal; the service ended and a new 6,444,699-byte `.mkv.part` remained private. The owner opened the newest clip and reported visible video through `Playback completed`. The APK includes the connected native RTSP TCP socket source-address check, so this is PASS for short local Wi-Fi RTSP capture and playback without WAN/mobile data on the S10e. It is not OFF-01/02 completion: interval JPEG, 30-minute/8-hour duration, event feed, mobile-data-on/no-WAN route, and both-camera operation remain NOT RUN. The owner was told WAN/mobile data could be restored after the test. No camera address, credentials or footage left the phone.
+
+## Phase 0 Meari local endpoint diagnostic — 28 December 2026
+
+The owner found the Meari S1 Plus local IP in the Meari app on another phone. The [manufacturer's S1 Plus page](https://www.meari.com/en/products/S1Plus/) lists RTSP but does not document a local username, password, stream path or ONVIF service for this unit. The owner had earlier found no RTSP/ONVIF/NVR switch in the Meari app. No default credentials or path were assumed.
+
+`LocalRtspPortProbe.kt` adds an explicit, bounded on-phone TCP check for ports 554, 8554 and 10554, then web reachability on 80/443, using only the selected Wi-Fi `Network` socket factory and the private IPv4 entered by the owner in A-NVR. It returns a fixed code; no address or credential is returned or logged. An open TCP port is not RTSP, identity, authentication or event proof. Dart widget tests initially exited 1 because an existing Refresh button moved below the test viewport; its scroll correction reran 17/17 tests, exit 0. `flutter analyze` initially reported a missing brace, then passed after correction. Offline arm64 Gradle build, APK 16 KB alignment, S10e install and launch all exited 0. The owner entered the Meari app's local IP only on the S10e; A-NVR reported `NO_TESTED_PORT_OPEN`. The owner confirmed its address shares the S10e's local subnet and that both devices use the same Wi-Fi network name. This does not prove the camera absent or RTSP unsupported: other ports, firmware settings or local isolation remain possible. Meari authenticated stream and event capability gates remain BLOCKED, and no credentials should be guessed.
+
+## Phase 0 user-managed phone hotspot route — 28 December 2026
+
+The Phase 0 form now offers an explicit `PHONE_HOTSPOT` test route with Android Settings and vendor-provisioning guidance. It never starts or configures tethering. The service selects one same-subnet, site-local downstream IPv4 address after excluding addresses owned by ConnectivityManager networks; ambiguity returns `HOTSPOT_ROUTE_UNAVAILABLE`. The existing native RTSP TCP source-address check remains the final guard, and the service still owns the bounded writer independently of the UI. This is a feasibility path only, not P1 hotspot control or automatic failover.
+
+| Check | Status | Evidence / remaining work |
+|---|---|---|
+| Explicit route selection and subnet matching | PASS (code/test) | `test/widget_test.dart` covers default Wi-Fi and explicit hotspot selection. `PhaseZeroIpv4SubnetTest` covers matching and nonmatching `/24`, `/23` and invalid `/31`; `javac`/`java` exit 0. No physical hotspot route inferred from these tests |
+| APK build and S10e install | PASS (build/install only) | `flutter test` 18/18, `flutter analyze`, offline arm64 `assembleDebug`, 16 KB `zipalign`, `adb install -r`, and `am start` all exit 0. Gradle emitted existing Kotlin/AGP compatibility warnings. No capture service was active before install |
+| Actual camera on S10e hotspot; router and mobile data off | NOT RUN | Camera must first be joined through supported vendor setup by the owner. A native socket, playable clip, event feed, one/two-camera operation and locked background capture on this route remain unverified. Do not advertise hotspot recording as working |
 
 ### Router model evidence — 27 December 2026
 

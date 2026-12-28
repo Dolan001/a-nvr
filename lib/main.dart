@@ -32,6 +32,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   );
   final _username = TextEditingController();
   final _password = TextEditingController();
+  String _routeMode = 'WIFI_LAN';
   String _state = 'IDLE';
   String _testFeedback = '';
   String _refreshFeedback = '';
@@ -39,6 +40,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   String _decodeFeedback = '';
   String _playbackFeedback = '';
   String _discoveryStatus = '';
+  String _portProbeFeedback = '';
   List<({String host, int port})> _candidates = [];
   ({String host, int port})? _selectedCandidate;
 
@@ -76,6 +78,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             ? 'RTSP opened, but no video packets were written.'
             : _state == 'SHORT_CAPTURE'
             ? 'The stream ended before the 30-second test had enough video. The partial file remains unverified.'
+            : _state == 'HOTSPOT_ROUTE_UNAVAILABLE'
+            ? 'No unique local hotspot route was found for this camera. Check that the phone hotspot is on, mobile data is off, and the camera joined it.'
             : _state == 'INTERRUPTED'
             ? 'The test was interrupted before a verified result. Its private partial file is not a completed recording; start a new test when ready.'
             : _state == 'QUEUED' ||
@@ -135,6 +139,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
       'path': _path.text.trim(),
       'username': _username.text,
       'password': _password.text,
+      'routeMode': _routeMode,
     };
     try {
       await _channel.invokeMethod<String>('startPhaseZero', args);
@@ -322,6 +327,47 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
     }
   }
 
+  Future<void> _probeLocalRtspPorts() async {
+    setState(() => _portProbeFeedback = 'Checking common local ports…');
+    try {
+      final outcome = await _channel.invokeMethod<String>(
+        'probeLocalRtspPorts',
+        <String, Object?>{'host': _host.text.trim()},
+      );
+      if (!mounted) return;
+      setState(() {
+        _portProbeFeedback = switch (outcome) {
+          'TCP_554_OPEN' =>
+            'TCP port 554 is open on Wi-Fi. RTSP and camera identity are not yet verified.',
+          'TCP_8554_OPEN' =>
+            'TCP port 8554 is open on Wi-Fi. RTSP and camera identity are not yet verified.',
+          'TCP_10554_OPEN' =>
+            'TCP port 10554 is open on Wi-Fi. RTSP and camera identity are not yet verified.',
+          'HOST_TCP_REACHABLE' =>
+            'The device answered a local web port, but no tested RTSP port answered.',
+          'NO_TESTED_PORT_OPEN' =>
+            'None of the tested local ports answered. This does not prove RTSP is unsupported.',
+          'NO_WIFI' => 'Connect the S10e to the camera Wi-Fi network first.',
+          _ => 'Local port check unavailable.',
+        };
+      });
+    } on PlatformException catch (error) {
+      if (mounted) {
+        setState(
+          () => _portProbeFeedback = error.code == 'INVALID_INPUT'
+              ? 'Enter the camera’s private LAN IPv4 address first.'
+              : error.code == 'BUSY'
+              ? 'A local port check is already active.'
+              : 'Local port check unavailable.',
+        );
+      }
+    } on MissingPluginException {
+      if (mounted) {
+        setState(() => _portProbeFeedback = 'Local port check unavailable.');
+      }
+    }
+  }
+
   void _selectCandidate(({String host, int port}) selected) {
     _host.text = selected.host;
     _port.text = selected.port.toString();
@@ -427,6 +473,11 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               labelText: 'Camera LAN IPv4 address',
             ),
           ),
+          TextButton(
+            onPressed: _probeLocalRtspPorts,
+            child: const Text('Check typed camera local ports'),
+          ),
+          if (_portProbeFeedback.isNotEmpty) Text(_portProbeFeedback),
           TextField(
             controller: _port,
             keyboardType: TextInputType.number,
@@ -451,6 +502,27 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             autocorrect: false,
             decoration: const InputDecoration(labelText: 'Camera password'),
           ),
+          DropdownButtonFormField<String>(
+            initialValue: _routeMode,
+            decoration: const InputDecoration(labelText: 'Test network route'),
+            items: const [
+              DropdownMenuItem(
+                value: 'WIFI_LAN',
+                child: Text('Existing Wi-Fi LAN'),
+              ),
+              DropdownMenuItem(
+                value: 'PHONE_HOTSPOT',
+                child: Text('Phone hotspot (manual setup)'),
+              ),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => _routeMode = value);
+            },
+          ),
+          if (_routeMode == 'PHONE_HOTSPOT')
+            const Text(
+              'Enable the hotspot in Android Settings and join the camera to it first. A-NVR does not start or configure the hotspot.',
+            ),
           const SizedBox(height: 16),
           FilledButton(
             onPressed: _start,

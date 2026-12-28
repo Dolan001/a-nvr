@@ -27,7 +27,7 @@ import java.util.concurrent.CopyOnWriteArraySet
 /** A single, bounded Phase 0 experiment. It never publishes a media file as healthy. */
 class PhaseZeroRecordingService : Service() {
     data class Request(val host: String, val port: Int, val path: String,
-                       val username: String, val password: String)
+                       val username: String, val password: String, val routeMode: String)
 
     companion object {
         const val START = "com.example.a_nvr.PHASE0_START"
@@ -127,6 +127,23 @@ class PhaseZeroRecordingService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
             publishState("CONNECTING")
+            if (request.routeMode == "PHONE_HOTSPOT") {
+                worker = Thread({
+                    val localAddress = try {
+                        PhaseZeroHotspotRoute.localAddress(applicationContext, request.host)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (localAddress == null) {
+                        publishState(if (cancelled.get()) "STOPPED" else "HOTSPOT_ROUTE_UNAVAILABLE")
+                        finish()
+                    } else {
+                        runWriter(request, localAddress)
+                    }
+                }, "a-nvr-phase0-hotspot-writer")
+                worker?.start()
+                return START_NOT_STICKY
+            }
             val cm = getSystemService(ConnectivityManager::class.java)
             connectivity = cm
             val networkRequest = NetworkRequest.Builder()

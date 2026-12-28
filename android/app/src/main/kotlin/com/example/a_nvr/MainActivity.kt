@@ -14,6 +14,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val discovering = AtomicBoolean(false)
     private val probing = AtomicBoolean(false)
+    private val endpointProbing = AtomicBoolean(false)
     private var stateChannel: MethodChannel? = null
     private val stateListener: (String) -> Unit = { value ->
         stateChannel?.invokeMethod("phaseZeroStateChanged", value)
@@ -45,6 +46,28 @@ class MainActivity : FlutterActivity() {
                         "ffmpegLoaded" to loadFfmpegLibraries(),
                     ))
                     "getPhaseZeroState" -> result.success(PhaseZeroRecordingService.reconciledState())
+                    "probeLocalRtspPorts" -> {
+                        val host = (call.arguments as? Map<*, *>)?.get("host") as? String ?: ""
+                        if (!validHost(host)) {
+                            result.error("INVALID_INPUT", "Enter a private LAN IPv4 address.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!endpointProbing.compareAndSet(false, true)) {
+                            result.error("BUSY", "A local endpoint check is active.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val outcome = try {
+                                LocalRtspPortProbe.check(applicationContext, host)
+                            } catch (_: Exception) {
+                                "PROBE_FAILED"
+                            }
+                            runOnUiThread {
+                                endpointProbing.set(false)
+                                result.success(outcome)
+                            }
+                        }, "a-nvr-local-port-probe").start()
+                    }
                     "probeExistingPhaseZeroClip" -> {
                         val current = PhaseZeroRecordingService.state.get()
                         if (current in setOf("QUEUED", "CONNECTING", "RUNNING_UNVERIFIED", "STOPPING") ||
@@ -141,9 +164,11 @@ class MainActivity : FlutterActivity() {
                         val path = args?.get("path") as? String ?: ""
                         val username = args?.get("username") as? String ?: ""
                         val password = args?.get("password") as? String ?: ""
+                        val routeMode = args?.get("routeMode") as? String ?: "WIFI_LAN"
                         if (!validHost(host) || port !in 1..65535 || !path.startsWith("/") ||
                             path.length > 256 || path.contains("://") || path.any { it.isWhitespace() } ||
-                            username.length > 64 || password.length > 128) {
+                            username.length > 64 || password.length > 128 ||
+                            routeMode !in setOf("WIFI_LAN", "PHONE_HOTSPOT")) {
                             result.error("INVALID_INPUT", "Enter a private LAN IPv4 address, port and RTSP path.", null)
                             return@setMethodCallHandler
                         }
@@ -157,7 +182,8 @@ class MainActivity : FlutterActivity() {
                             result.error("BUSY", "A capture test is already active.", null)
                             return@setMethodCallHandler
                         }
-                        val request = PhaseZeroRecordingService.Request(host, port, path, username, password)
+                        val request = PhaseZeroRecordingService.Request(
+                            host, port, path, username, password, routeMode)
                         if (!PhaseZeroRecordingService.pending.compareAndSet(null, request)) {
                             result.error("BUSY", "A capture test is already queued.", null)
                             return@setMethodCallHandler

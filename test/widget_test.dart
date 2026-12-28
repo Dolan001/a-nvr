@@ -87,12 +87,55 @@ void main() {
     expect(find.text('Capture state: INTERRUPTED'), findsOneWidget);
     expect(find.text('Recording unverified'), findsOneWidget);
     expect(
-      find.text('Capture was interrupted. Any private .mkv.part file remains untrusted.'),
+      find.text(
+        'Capture was interrupted. Any private .mkv.part file remains untrusted.',
+      ),
       findsOneWidget,
     );
   });
 
-  testWidgets('manual refresh confirms an unchanged native state', (tester) async {
+  testWidgets('local port probe reports reachability without claiming RTSP', (
+    tester,
+  ) async {
+    Map<dynamic, dynamic>? sent;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'probeLocalRtspPorts') {
+        sent = call.arguments as Map;
+        return 'TCP_554_OPEN';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+      '192.168.1.2',
+    );
+    await tester.scrollUntilVisible(
+      find.text('Check typed camera local ports'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Check typed camera local ports'));
+    await tester.pumpAndSettle();
+    expect(sent?['host'], '192.168.1.2');
+    expect(
+      find.text(
+        'TCP port 554 is open on Wi-Fi. RTSP and camera identity are not yet verified.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('manual refresh confirms an unchanged native state', (
+    tester,
+  ) async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'getPhaseZeroState') return 'RUNNING_UNVERIFIED';
       return null;
@@ -104,9 +147,14 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text('Refresh test result'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Refresh test result'));
     await tester.pumpAndSettle();
-    expect(find.text('Latest native result: RUNNING_UNVERIFIED.'), findsOneWidget);
+    expect(
+      find.text('Latest native result: RUNNING_UNVERIFIED.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('start sends credentials but does not display them', (
@@ -163,12 +211,54 @@ void main() {
     await tester.tap(find.text('Start 30-second test'));
     await tester.pumpAndSettle();
     expect(captured?['password'], 'private-test-value');
+    expect(captured?['routeMode'], 'WIFI_LAN');
     expect(find.text('private-test-value'), findsNothing);
     expect(
       find.text('Test request accepted. Capture state: QUEUED.'),
       findsOneWidget,
     );
     expect(find.text('Refresh test result'), findsOneWidget);
+  });
+
+  testWidgets('manual hotspot is explicit and does not start automatically', (
+    tester,
+  ) async {
+    Map<dynamic, dynamic>? sent;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'QUEUED';
+      if (call.method == 'startPhaseZero') {
+        sent = call.arguments as Map;
+        return 'QUEUED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Existing Wi-Fi LAN'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Existing Wi-Fi LAN'));
+    await tester.tap(find.text('Existing Wi-Fi LAN'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Phone hotspot (manual setup)').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Enable the hotspot in Android Settings and join the camera to it first. A-NVR does not start or configure the hotspot.',
+      ),
+      findsOneWidget,
+    );
+    await tester.scrollUntilVisible(
+      find.text('Start 30-second test'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Start 30-second test'));
+    await tester.tap(find.text('Start 30-second test'));
+    await tester.pumpAndSettle();
+    expect(sent?['routeMode'], 'PHONE_HOTSPOT');
   });
 
   testWidgets('start error is shown beside the button', (tester) async {
