@@ -1,0 +1,24 @@
+--- a/libavformat/rtsp.c
++++ b/libavformat/rtsp.c
+@@ -2169,7 +2169,21 @@
+     if (tcp_fd < 0) {
+         err = tcp_fd;
+         goto fail;
+     }
++    /* A-NVR: prove the connected native TCP socket uses the selected local IP. */
++    if (rt->localaddr && rt->localaddr[0]) {
++        struct sockaddr_storage local;
++        socklen_t local_len = sizeof(local);
++        char local_host[NI_MAXHOST];
++        if (getsockname(tcp_fd, (struct sockaddr *) &local, &local_len) < 0 ||
++            getnameinfo((struct sockaddr *) &local, local_len,
++                        local_host, sizeof(local_host), NULL, 0,
++                        NI_NUMERICHOST) != 0 ||
++            strcmp(local_host, rt->localaddr) != 0) {
++            err = AVERROR(EHOSTUNREACH);
++            goto fail;
++        }
++    }
+     if (!getpeername(tcp_fd, (struct sockaddr*) &peer, &peer_len)) {
+         getnameinfo((struct sockaddr*) &peer, peer_len, host, sizeof(host),
+                     NULL, 0, NI_NUMERICHOST);

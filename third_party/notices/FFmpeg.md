@@ -11,7 +11,9 @@ Rebuild the corresponding shared libraries with
 `scripts/ffmpeg/build-android-arm64.sh /path/to/ffmpeg-9.1.tar.xz` using Android
 NDK 28.2.13676358. The checked-in script holds the complete configure options and applies
 `scripts/ffmpeg/rtsp-bind-local-address.patch` for per-socket route binding
-and same-origin RTSP redirects.
+and same-origin RTSP redirects, then
+`scripts/ffmpeg/rtsp-verify-local-address.patch` to reject a connected RTSP
+socket whose numeric local address differs from the selected route.
 The build's `build/native/ffmpeg-arm64-build/config.mak` and generated
 `build/native/ffmpeg-arm64-build/config_components.h` record the effective
 components, including RTSP input, Matroska output and the local file protocol.

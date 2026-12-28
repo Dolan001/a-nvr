@@ -30,6 +30,9 @@ fi
 if ! grep -q "A-NVR: bind the RTSP control socket" "$source_root/libavformat/rtsp.c"; then
   patch -d "$source_root" -p1 < "$repo_root/scripts/ffmpeg/rtsp-bind-local-address.patch"
 fi
+if ! grep -q "A-NVR: prove the connected native TCP socket" "$source_root/libavformat/rtsp.c"; then
+  patch -d "$source_root" -p1 < "$repo_root/scripts/ffmpeg/rtsp-verify-local-address.patch"
+fi
 cd "$build_root"
 "$source_root/configure" \
   --prefix="$install_root" \
