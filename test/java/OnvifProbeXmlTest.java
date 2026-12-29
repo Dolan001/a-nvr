@@ -49,5 +49,13 @@ public final class OnvifProbeXmlTest {
         equal("INVALID_RESPONSE", OnvifProbeXml.classifyServices(xml(
             "<!DOCTYPE x [<!ENTITY e SYSTEM 'file:///etc/passwd'>]>" + prefix + event + suffix)));
         equal("INVALID_RESPONSE", OnvifProbeXml.classifyServices(xml("<bad/>")));
+        equal("STANDARD_AUTH_REQUIRED", OnvifProbeXml.classifyStandardDeviceReply(401, null));
+        equal("STANDARD_AUTH_REQUIRED", OnvifProbeXml.classifyStandardDeviceReply(403, null));
+        equal("STANDARD_PATH_NOT_FOUND", OnvifProbeXml.classifyStandardDeviceReply(404, null));
+        equal("STANDARD_PATH_UNAVAILABLE", OnvifProbeXml.classifyStandardDeviceReply(302, null));
+        equal("EVENT_SERVICE_ADVERTISED", OnvifProbeXml.classifyStandardDeviceReply(
+            200, xml(prefix + event + suffix)));
+        equal("STANDARD_NOT_ONVIF", OnvifProbeXml.classifyStandardDeviceReply(
+            200, xml("<html/>")));
     }
 }

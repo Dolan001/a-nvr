@@ -107,7 +107,7 @@ void main() {
       if (call.method == 'getPhaseZeroState') return 'IDLE';
       if (call.method == 'probeLocalRtspPorts') {
         sent = call.arguments as Map;
-        return 'TCP_554_OPEN';
+        return 'OPEN_PORTS:554,80,8899';
       }
       return null;
     });
@@ -132,7 +132,7 @@ void main() {
     expect(sent?['host'], '192.168.1.2');
     expect(
       find.text(
-        'TCP port 554 is open on Wi-Fi. RTSP and camera identity are not yet verified.',
+        'Open local TCP ports: 554, 80, 8899. An open port does not prove RTSP or ONVIF.',
       ),
       findsOneWidget,
     );
@@ -172,6 +172,45 @@ void main() {
     expect(
       find.text(
         'Camera advertises an ONVIF event service. Topics and actual camera events are not yet verified.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('standard ONVIF path auth remains unverified', (tester) async {
+    Map<dynamic, dynamic>? sent;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'probeStandardOnvifPath') {
+        sent = call.arguments as Map;
+        return 'STANDARD_AUTH_REQUIRED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+      '10.0.0.20',
+    );
+    await tester.scrollUntilVisible(
+      find.text('Check standard local ONVIF path'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Check standard local ONVIF path'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check standard local ONVIF path'));
+    await tester.pumpAndSettle();
+    expect(sent?['host'], '10.0.0.20');
+    expect(
+      find.text(
+        'The standard device path asked for authentication. ONVIF and event capability remain unverified.',
       ),
       findsOneWidget,
     );
@@ -560,6 +599,8 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text('Start 30-second test'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Start 30-second test'));
     await tester.pumpAndSettle();
     state = 'SHORT_CAPTURE';
@@ -589,6 +630,8 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text('Start 30-second test'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Start 30-second test'));
     await tester.pumpAndSettle();
     state = 'CONTAINER_METADATA_OK';

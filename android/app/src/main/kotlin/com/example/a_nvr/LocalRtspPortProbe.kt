@@ -12,21 +12,18 @@ internal object LocalRtspPortProbe {
         val network = manager.allNetworks.firstOrNull {
             manager.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         } ?: return "NO_WIFI"
-        for (port in intArrayOf(554, 8554, 10554, 80, 443)) {
+        val openPorts = mutableListOf<Int>()
+        for (port in intArrayOf(554, 8554, 10554, 80, 443, 8899, 8080)) {
             try {
                 network.socketFactory.createSocket().use { socket ->
                     socket.connect(InetSocketAddress(host, port), 400)
                 }
-                return when (port) {
-                    554 -> "TCP_554_OPEN"
-                    8554 -> "TCP_8554_OPEN"
-                    10554 -> "TCP_10554_OPEN"
-                    else -> "HOST_TCP_REACHABLE"
-                }
+                openPorts.add(port)
             } catch (_: Exception) {
                 // A refused/timed-out port says nothing about other services.
             }
         }
-        return "NO_TESTED_PORT_OPEN"
+        return if (openPorts.isEmpty()) "NO_TESTED_PORT_OPEN" else
+            "OPEN_PORTS:${openPorts.joinToString(",")}" // Fixed port numbers only; no host in result.
     }
 }

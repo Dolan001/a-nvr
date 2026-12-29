@@ -91,6 +91,28 @@ class MainActivity : FlutterActivity() {
                             }
                         }, "a-nvr-onvif-event-service-probe").start()
                     }
+                    "probeStandardOnvifPath" -> {
+                        val host = (call.arguments as? Map<*, *>)?.get("host") as? String ?: ""
+                        if (!validHost(host)) {
+                            result.error("INVALID_INPUT", "Enter a private LAN IPv4 address.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!eventServiceProbing.compareAndSet(false, true)) {
+                            result.error("BUSY", "An event service check is active.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val outcome = try {
+                                OnvifEventServiceProbe.checkStandardPath(applicationContext, host)
+                            } catch (_: Exception) {
+                                "STANDARD_PATH_UNAVAILABLE"
+                            }
+                            runOnUiThread {
+                                eventServiceProbing.set(false)
+                                result.success(outcome)
+                            }
+                        }, "a-nvr-standard-onvif-probe").start()
+                    }
                     "probeExistingPhaseZeroClip" -> {
                         val current = PhaseZeroRecordingService.state.get()
                         if (current in setOf("QUEUED", "CONNECTING", "RUNNING_UNVERIFIED", "STOPPING") ||

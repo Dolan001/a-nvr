@@ -44,6 +44,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   String _discoveryStatus = '';
   String _portProbeFeedback = '';
   String _eventProbeFeedback = '';
+  String _standardOnvifFeedback = '';
   List<({String host, int port, String source})> _candidates = [];
   ({String host, int port, String source})? _selectedCandidate;
 
@@ -405,20 +406,31 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
       );
       if (!mounted) return;
       setState(() {
-        _portProbeFeedback = switch (outcome) {
-          'TCP_554_OPEN' =>
-            'TCP port 554 is open on Wi-Fi. RTSP and camera identity are not yet verified.',
-          'TCP_8554_OPEN' =>
-            'TCP port 8554 is open on Wi-Fi. RTSP and camera identity are not yet verified.',
-          'TCP_10554_OPEN' =>
-            'TCP port 10554 is open on Wi-Fi. RTSP and camera identity are not yet verified.',
-          'HOST_TCP_REACHABLE' =>
-            'The device answered a local web port, but no tested RTSP port answered.',
-          'NO_TESTED_PORT_OPEN' =>
-            'None of the tested local ports answered. This does not prove RTSP is unsupported.',
-          'NO_WIFI' => 'Connect the S10e to the camera Wi-Fi network first.',
-          _ => 'Local port check unavailable.',
-        };
+        final reported = outcome?.startsWith('OPEN_PORTS:') == true
+            ? outcome!.substring('OPEN_PORTS:'.length).split(',')
+            : <String>[];
+        final allowed = {'554', '8554', '10554', '80', '443', '8899', '8080'};
+        _portProbeFeedback =
+            reported.isNotEmpty &&
+                reported.length <= allowed.length &&
+                reported.every(allowed.contains) &&
+                reported.toSet().length == reported.length
+            ? 'Open local TCP ports: ${reported.join(', ')}. An open port does not prove RTSP or ONVIF.'
+            : switch (outcome) {
+                'TCP_554_OPEN' =>
+                  'TCP port 554 is open on Wi-Fi. RTSP and camera identity are not yet verified.',
+                'TCP_8554_OPEN' =>
+                  'TCP port 8554 is open on Wi-Fi. RTSP and camera identity are not yet verified.',
+                'TCP_10554_OPEN' =>
+                  'TCP port 10554 is open on Wi-Fi. RTSP and camera identity are not yet verified.',
+                'HOST_TCP_REACHABLE' =>
+                  'The device answered a local web port, but no tested RTSP port answered.',
+                'NO_TESTED_PORT_OPEN' =>
+                  'None of the tested local ports answered. This does not prove RTSP is unsupported.',
+                'NO_WIFI' =>
+                  'Connect the S10e to the camera Wi-Fi network first.',
+                _ => 'Local port check unavailable.',
+              };
       });
     } on PlatformException catch (error) {
       if (mounted) {
@@ -484,6 +496,54 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
         setState(
           () =>
               _eventProbeFeedback = 'ONVIF event-service check is unavailable.',
+        );
+      }
+    }
+  }
+
+  Future<void> _probeStandardOnvifPath() async {
+    setState(
+      () =>
+          _standardOnvifFeedback = 'Checking same-camera standard ONVIF path…',
+    );
+    try {
+      final outcome = await _channel.invokeMethod<String>(
+        'probeStandardOnvifPath',
+        <String, Object?>{'host': _host.text.trim()},
+      );
+      if (!mounted) return;
+      setState(() {
+        _standardOnvifFeedback = switch (outcome) {
+          'EVENT_SERVICE_ADVERTISED' =>
+            'The standard ONVIF device path lists an event service. Actual topics and camera events remain unverified.',
+          'EVENT_SERVICE_NOT_LISTED' =>
+            'The standard ONVIF device path answered but did not list an event service. Other local event methods remain unknown.',
+          'STANDARD_AUTH_REQUIRED' =>
+            'The standard device path asked for authentication. ONVIF and event capability remain unverified.',
+          'STANDARD_PATH_NOT_FOUND' =>
+            'No ONVIF device service was found at the standard port-80 path. Other endpoints remain possible.',
+          'STANDARD_NOT_ONVIF' =>
+            'Port 80 answered, but the response was not a valid ONVIF device-service reply.',
+          'STANDARD_PATH_UNAVAILABLE' =>
+            'The standard port-80 ONVIF device path did not give a usable reply. Event capability remains unknown.',
+          'NO_WIFI' => 'Connect the phone to the camera Wi-Fi network first.',
+          _ => 'Standard ONVIF path check was inconclusive.',
+        };
+      });
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _standardOnvifFeedback = error.code == 'INVALID_INPUT'
+            ? 'Select a private camera address first.'
+            : error.code == 'BUSY'
+            ? 'Another ONVIF check is in progress.'
+            : 'Standard ONVIF path check unavailable.',
+      );
+    } on MissingPluginException {
+      if (mounted) {
+        setState(
+          () =>
+              _standardOnvifFeedback = 'Standard ONVIF path check unavailable.',
         );
       }
     }
@@ -604,6 +664,11 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             child: const Text('Check camera ONVIF event service'),
           ),
           if (_eventProbeFeedback.isNotEmpty) Text(_eventProbeFeedback),
+          TextButton(
+            onPressed: _probeStandardOnvifPath,
+            child: const Text('Check standard local ONVIF path'),
+          ),
+          if (_standardOnvifFeedback.isNotEmpty) Text(_standardOnvifFeedback),
           TextField(
             controller: _port,
             keyboardType: TextInputType.number,

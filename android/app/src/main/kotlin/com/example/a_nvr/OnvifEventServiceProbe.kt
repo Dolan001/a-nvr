@@ -2,6 +2,7 @@ package com.example.a_nvr
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.SystemClock
@@ -11,12 +12,27 @@ import java.net.DatagramSocket
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 
 /** Read-only ONVIF service advertisement probe; not an event subscription or support claim. */
 internal object OnvifEventServiceProbe {
+    private const val GET_SERVICES_ACTION = "http://www.onvif.org/ver10/device/wsdl/GetServices"
+    private val GET_SERVICES_BODY = """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:GetServices><tds:IncludeCapability>false</tds:IncludeCapability></tds:GetServices></s:Body></s:Envelope>"""
+
+    /** One same-host, standard ONVIF device path. No credentials or camera mutation. */
+    fun checkStandardPath(context: Context, targetHost: String): String {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val network = cm.allNetworks.firstOrNull {
+            cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        } ?: return "NO_WIFI"
+        val url = URL("http", targetHost, 80, "/onvif/device_service")
+        val reply = requestServices(network, url, 1500) ?: return "STANDARD_PATH_UNAVAILABLE"
+        return OnvifProbeXml.classifyStandardDeviceReply(reply.first, reply.second)
+    }
+
     fun check(context: Context, targetHost: String): String {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val network = cm.allNetworks.firstOrNull {
@@ -69,42 +85,52 @@ internal object OnvifEventServiceProbe {
             if (lock.isHeld) lock.release()
         } ?: return if (sawTargetReply) endpointProblem else "NO_ONVIF_REPLY"
 
-        val connection = try {
-            (network.openConnection(URL(deviceUrl)) as HttpURLConnection).apply {
-                requestMethod = "POST"
-                instanceFollowRedirects = false
-                connectTimeout = 3000
-                readTimeout = 3000
-                doOutput = true
-                setRequestProperty("Content-Type",
-                    "application/soap+xml; charset=utf-8; action=\"http://www.onvif.org/ver10/device/wsdl/GetServices\"")
-            }
-        } catch (_: Exception) {
-            return "PROBE_FAILED"
-        }
-        return try {
-            val body = """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:GetServices><tds:IncludeCapability>false</tds:IncludeCapability></tds:GetServices></s:Body></s:Envelope>"""
-            connection.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
-            when (connection.responseCode) {
+        val reply = requestServices(network, URL(deviceUrl), 3000)
+            ?: return "SERVICE_PROBE_UNAVAILABLE"
+        return when (reply.first) {
                 HttpURLConnection.HTTP_UNAUTHORIZED, HttpURLConnection.HTTP_FORBIDDEN ->
                     "AUTH_REQUIRED"
                 HttpURLConnection.HTTP_OK -> {
-                    val bytes = connection.inputStream.use { stream ->
-                        val output = ByteArrayOutputStream()
-                        val buffer = ByteArray(4096)
-                        while (output.size() <= 65_536) {
-                            val count = stream.read(buffer)
-                            if (count < 0) break
-                            output.write(buffer, 0, count)
-                        }
-                        output.toByteArray()
-                    }
-                    OnvifProbeXml.classifyServices(bytes)
+                    OnvifProbeXml.classifyServices(reply.second)
                 }
                 else -> "SERVICE_PROBE_UNAVAILABLE"
             }
+    }
+
+    private fun requestServices(network: Network, url: URL, timeoutMs: Int): Pair<Int, ByteArray>? {
+        val connection = try {
+            (network.openConnection(url, Proxy.NO_PROXY) as HttpURLConnection).apply {
+                requestMethod = "POST"
+                instanceFollowRedirects = false
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                doOutput = true
+                setRequestProperty("Content-Type",
+                    "application/soap+xml; charset=utf-8; action=\"$GET_SERVICES_ACTION\"")
+            }
         } catch (_: Exception) {
-            "SERVICE_PROBE_UNAVAILABLE"
+            return null
+        }
+        return try {
+            connection.outputStream.use {
+                it.write(GET_SERVICES_BODY.toByteArray(StandardCharsets.UTF_8))
+            }
+            val status = connection.responseCode
+            val bytes = if (status == HttpURLConnection.HTTP_OK) {
+                connection.inputStream.use { stream ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(4096)
+                    while (output.size() <= 65_536) {
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+            } else ByteArray(0)
+            status to bytes
+        } catch (_: Exception) {
+            null
         } finally {
             connection.disconnect()
         }
