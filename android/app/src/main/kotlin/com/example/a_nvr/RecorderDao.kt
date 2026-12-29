@@ -68,8 +68,26 @@ internal interface RecorderDao {
     fun unsettledSegments(cameraId: String, limit: Int): List<RecordingSegmentEntity>
 
     @Query("SELECT COALESCE(SUM(byteSize), 0) FROM recording_segment WHERE cameraId = :cameraId " +
-        "AND state IN ('READY', 'RECOVERED', 'QUARANTINED', 'WRITING', 'FINALIZING')")
+        "AND state IN ('READY', 'RECOVERED', 'QUARANTINED', 'WRITING', 'FINALIZING', 'DELETING')")
     fun ownedBytes(cameraId: String): Long
+
+    @Query("SELECT * FROM recording_segment WHERE cameraId = :cameraId " +
+        "AND state IN ('READY', 'RECOVERED') AND pinned = 0 " +
+        "ORDER BY startUtc ASC, id ASC LIMIT :limit")
+    fun oldestReclaimable(cameraId: String, limit: Int): List<RecordingSegmentEntity>
+
+    @Query("UPDATE recording_segment SET state = 'DELETING' WHERE cameraId = :cameraId " +
+        "AND id = :segmentId AND state IN ('READY', 'RECOVERED') AND pinned = 0")
+    fun markDeleting(cameraId: String, segmentId: String): Int
+
+    @Query("UPDATE recording_segment SET state = 'MISSING', byteSize = 0, " +
+        "recoveryNote = 'FILE_NOT_FOUND' WHERE cameraId = :cameraId AND id = :segmentId " +
+        "AND state IN ('READY', 'RECOVERED')")
+    fun markMissing(cameraId: String, segmentId: String): Int
+
+    @Query("UPDATE recording_segment SET state = 'DELETED', byteSize = 0 " +
+        "WHERE cameraId = :cameraId AND id = :segmentId AND state = 'DELETING'")
+    fun markDeleted(cameraId: String, segmentId: String): Int
 
     @Query("SELECT COUNT(*) FROM recording_segment WHERE cameraId = :cameraId " +
         "AND state IN ('READY', 'RECOVERED')")

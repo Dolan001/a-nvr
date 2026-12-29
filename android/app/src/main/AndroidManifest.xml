@@ -42,8 +42,16 @@
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="connectedDevice"/>
+        <service
+            android:name=".ContinuousRecordingService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="connectedDevice"/>
         <activity
             android:name=".PhaseZeroPlaybackActivity"
+            android:exported="false"/>
+        <activity
+            android:name=".ContinuousPlaybackActivity"
             android:exported="false"/>
         <activity
             android:name=".PhaseZeroLiveActivity"

@@ -128,7 +128,9 @@ class MainActivity : FlutterActivity() {
                             result.error("PERMISSION_DENIED", "Notification permission is required before capture.", null)
                             return@setMethodCallHandler
                         }
-                        if (cameraSaving.get() || PhaseZeroStatePolicy.isTransient(
+                        if (cameraSaving.get() ||
+                            ContinuousRecordingService.activeCameraId.get() != null ||
+                            PhaseZeroStatePolicy.isTransient(
                                 PhaseZeroRecordingService.reconciledState())) {
                             result.error("BUSY", "A camera operation is active.", null)
                             return@setMethodCallHandler
@@ -150,6 +152,99 @@ class MainActivity : FlutterActivity() {
                             result.error("FGS_NOT_ALLOWED",
                                 "Android did not allow the capture service to start.", null)
                         }
+                    }
+                    "startContinuousRecording" -> {
+                        val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId)) {
+                            result.error("INVALID_INPUT", "Select a saved camera.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                            result.error("PERMISSION_DENIED", "Notification permission is required before recording.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (ContinuousRecordingService.activeCameraId.get() != null ||
+                            PhaseZeroStatePolicy.isTransient(PhaseZeroRecordingService.reconciledState())) {
+                            result.error("BUSY", "Finish the active camera operation first.", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            startForegroundService(Intent(this, ContinuousRecordingService::class.java)
+                                .setAction(ContinuousRecordingService.START)
+                                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId))
+                            result.success("START_ACCEPTED")
+                        } catch (_: RuntimeException) {
+                            result.error("FGS_NOT_ALLOWED", "Android did not allow recording to start.", null)
+                        }
+                    }
+                    "stopContinuousRecording" -> {
+                        val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId)) {
+                            result.error("INVALID_INPUT", "Select a saved camera.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (ContinuousRecordingService.activeCameraId.get() != cameraId) {
+                            result.success("NOT_ACTIVE")
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            startService(Intent(this, ContinuousRecordingService::class.java)
+                                .setAction(ContinuousRecordingService.STOP))
+                            result.success("STOP_ACCEPTED")
+                        } catch (_: RuntimeException) {
+                            result.error("STOP_FAILED", "Android did not accept Stop.", null)
+                        }
+                    }
+                    "getContinuousStatus" -> {
+                        val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId)) {
+                            result.error("INVALID_INPUT", "Select a saved camera.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val status = try {
+                                val dao = ANvrDatabase.get(applicationContext).recorder()
+                                val saved = dao.intent(cameraId)
+                                val running = ContinuousRecordingService.activeCameraId.get() == cameraId
+                                val state = if (running && saved == null) "CONNECTING"
+                                    else if (!running && saved?.state in setOf("CONNECTING",
+                                        "WRITING_UNVERIFIED", "RECONNECT_WAIT", "RECORDING", "STOPPING"))
+                                    "INTERRUPTED" else saved?.state ?: "IDLE"
+                                mapOf("state" to state, "active" to running,
+                                    "readySegments" to dao.readyCount(cameraId))
+                            } catch (_: Exception) { null }
+                            runOnUiThread {
+                                if (status == null) result.error("STORAGE_ERROR",
+                                    "Recording status is unavailable.", null)
+                                else result.success(status)
+                            }
+                        }, "a-nvr-recorder-status").start()
+                    }
+                    "playNewestContinuousSegment" -> {
+                        val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId)) {
+                            result.error("INVALID_INPUT", "Select a saved camera.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val segmentId = try {
+                                ANvrDatabase.get(applicationContext).recorder()
+                                    .newestReadySegment(cameraId)?.id
+                            } catch (_: Exception) { null }
+                            runOnUiThread {
+                                if (segmentId == null) {
+                                    result.error("NO_READY_SEGMENT", "No verified segment is available.", null)
+                                } else try {
+                                    startActivity(Intent(this, ContinuousPlaybackActivity::class.java)
+                                        .putExtra(ContinuousPlaybackActivity.CAMERA_ID, cameraId)
+                                        .putExtra(ContinuousPlaybackActivity.SEGMENT_ID, segmentId))
+                                    result.success("OPENED")
+                                } catch (_: RuntimeException) {
+                                    result.error("PLAYBACK_FAILED", "Recording playback could not open.", null)
+                                }
+                            }
+                        }, "a-nvr-ready-segment-playback").start()
                     }
                     "getPhaseZeroEnvironment" -> result.success(mapOf(
                         "androidApi" to Build.VERSION.SDK_INT,
@@ -300,7 +395,8 @@ class MainActivity : FlutterActivity() {
                             result.error("RECORDING_REQUIRED", "Start a bounded recording test first.", null)
                             return@setMethodCallHandler
                         }
-                        if (!concurrentTest && PhaseZeroStatePolicy.isTransient(recorderState)) {
+                        if (ContinuousRecordingService.activeCameraId.get() != null ||
+                            (!concurrentTest && PhaseZeroStatePolicy.isTransient(recorderState))) {
                             result.error("RECORDER_ACTIVE", "Finish the current recording test first.", null)
                             return@setMethodCallHandler
                         }
@@ -380,7 +476,8 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
                         val current = PhaseZeroRecordingService.state.get()
-                        if (current in setOf("QUEUED", "CONNECTING", "RUNNING_UNVERIFIED", "STOPPING")) {
+                        if (current in setOf("QUEUED", "CONNECTING", "RUNNING_UNVERIFIED", "STOPPING") ||
+                            ContinuousRecordingService.activeCameraId.get() != null) {
                             result.error("BUSY", "A capture test is already active.", null)
                             return@setMethodCallHandler
                         }

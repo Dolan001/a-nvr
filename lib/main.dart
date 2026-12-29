@@ -51,6 +51,10 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   String _standardOnvifFeedback = '';
   String _saveFeedback = '';
   List<({String cameraId, String name})> _savedCameras = [];
+  final Map<String, String> _continuousStates = {};
+  final Map<String, int> _readySegmentCounts = {};
+  final Map<String, String> _continuousFeedback = {};
+  int _cameraListGeneration = 0;
   List<({String host, int port, String source})> _candidates = [];
   ({String host, int port, String source})? _selectedCandidate;
 
@@ -68,11 +72,12 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   }
 
   Future<void> _loadSavedCameras() async {
+    final generation = ++_cameraListGeneration;
     try {
       final rows = await _channel.invokeMethod<List<dynamic>>(
         'listSavedCameras',
       );
-      if (!mounted) return;
+      if (!mounted || generation != _cameraListGeneration) return;
       setState(
         () => _savedCameras = (rows ?? [])
             .whereType<Map>()
@@ -85,6 +90,9 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             )
             .toList(),
       );
+      for (final camera in _savedCameras) {
+        _refreshContinuousStatus(camera.cameraId);
+      }
     } on PlatformException {
       if (mounted) {
         setState(() => _saveFeedback = 'Saved camera list unavailable.');
@@ -92,6 +100,175 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
     } on MissingPluginException {
       if (mounted) {
         setState(() => _saveFeedback = 'Saved camera list unavailable.');
+      }
+    }
+  }
+
+  void _showRecorderMessage(String message) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 5)),
+    );
+  }
+
+  Future<void> _refreshContinuousStatus(
+    String cameraId, {
+    bool announce = false,
+  }) async {
+    final generation = _cameraListGeneration;
+    try {
+      final status = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getContinuousStatus',
+        {'cameraId': cameraId},
+      );
+      if (!mounted ||
+          generation != _cameraListGeneration ||
+          !_savedCameras.any((camera) => camera.cameraId == cameraId)) {
+        return;
+      }
+      const allowed = {
+        'IDLE',
+        'CONNECTING',
+        'WRITING_UNVERIFIED',
+        'RECORDING',
+        'RECONNECT_WAIT',
+        'STOPPING',
+        'STOPPED',
+        'INTERRUPTED',
+        'FAILED',
+        'CAMERA_NOT_FOUND',
+        'CAMERA_UNAVAILABLE',
+        'CREDENTIAL_UNAVAILABLE',
+        'INVALID_CAMERA_SETUP',
+        'RECOVERY_REQUIRED',
+        'SEGMENT_FAILED',
+        'VALIDATION_FAILED',
+        'UNSUPPORTED_CODEC',
+        'NATIVE_UNAVAILABLE',
+        'FINALIZE_FAILED',
+        'DB_STATE_FAILED',
+        'NO_WIFI_ROUTE',
+        'STORAGE_LOW',
+        'RTSP_OPEN_FAILED',
+        'SHORT_CAPTURE',
+        'SESSION_QUOTA_REACHED',
+        'STORAGE_QUOTA_BLOCKED',
+      };
+      final reported = status?['state'];
+      final count = status?['readySegments'];
+      setState(() {
+        _continuousStates[cameraId] =
+            reported is String && allowed.contains(reported)
+            ? reported
+            : 'UNAVAILABLE';
+        _readySegmentCounts[cameraId] = count is int && count >= 0 ? count : 0;
+      });
+      if (announce) {
+        final message = 'Native recorder: ${_continuousStates[cameraId]}; '
+            'verified segments: ${_readySegmentCounts[cameraId]}.';
+        setState(() => _continuousFeedback[cameraId] = message);
+        _showRecorderMessage(message);
+      }
+    } on PlatformException {
+      if (mounted) {
+        setState(() {
+          _continuousStates[cameraId] = 'UNAVAILABLE';
+          if (announce) _continuousFeedback[cameraId] = 'Recording status unavailable.';
+        });
+      }
+      if (announce) _showRecorderMessage('Recording status unavailable.');
+    } on MissingPluginException {
+      if (mounted) {
+        setState(() {
+          _continuousStates[cameraId] = 'UNAVAILABLE';
+          if (announce) _continuousFeedback[cameraId] = 'Recording status unavailable.';
+        });
+      }
+      if (announce) _showRecorderMessage('Recording status unavailable.');
+    }
+  }
+
+  Future<void> _startContinuous(String cameraId) async {
+    setState(() => _continuousFeedback[cameraId] = 'Starting native recorder…');
+    try {
+      final outcome = await _channel.invokeMethod<String>(
+        'startContinuousRecording',
+        {'cameraId': cameraId},
+      );
+      if (!mounted) return;
+      setState(
+        () => _continuousFeedback[cameraId] = outcome == 'START_ACCEPTED'
+            ? 'Start accepted. Refresh this camera’s state after the first 30-second segment.'
+            : 'Start was not accepted.',
+      );
+      await _refreshContinuousStatus(cameraId);
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _continuousFeedback[cameraId] = error.code == 'BUSY'
+            ? 'Another camera operation is active.'
+            : 'Native recorder could not start.',
+      );
+    } on MissingPluginException {
+      if (mounted) {
+        setState(() => _continuousFeedback[cameraId] = 'Recorder unavailable.');
+      }
+    }
+  }
+
+  Future<void> _stopContinuous(String cameraId) async {
+    try {
+      final outcome = await _channel.invokeMethod<String>(
+        'stopContinuousRecording',
+        {'cameraId': cameraId},
+      );
+      if (!mounted) return;
+      setState(
+        () => _continuousFeedback[cameraId] = outcome == 'STOP_ACCEPTED'
+            ? 'Stop accepted. Refresh after finalization.'
+            : 'No active recorder for this camera.',
+      );
+      await _refreshContinuousStatus(cameraId);
+    } on PlatformException {
+      if (mounted) {
+        setState(() => _continuousFeedback[cameraId] = 'Stop failed.');
+      }
+    } on MissingPluginException {
+      if (mounted) {
+        setState(() => _continuousFeedback[cameraId] = 'Stop unavailable.');
+      }
+    }
+  }
+
+  Future<void> _playNewestContinuous(String cameraId) async {
+    try {
+      await _channel.invokeMethod<String>('playNewestContinuousSegment', {
+        'cameraId': cameraId,
+      });
+      if (mounted) {
+        setState(
+          () => _continuousFeedback[cameraId] =
+              'Opening this camera’s newest verified segment on the phone.',
+        );
+        _showRecorderMessage('Opening verified segment on this phone.');
+      }
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _continuousFeedback[cameraId] = error.code == 'NO_READY_SEGMENT'
+            ? 'No verified segment is available for this camera.'
+            : 'Recording playback could not open.',
+      );
+      _showRecorderMessage(_continuousFeedback[cameraId]!);
+    } on MissingPluginException {
+      if (mounted) {
+        setState(
+          () => _continuousFeedback[cameraId] =
+              'Recording playback is unavailable.',
+        );
+        _showRecorderMessage(_continuousFeedback[cameraId]!);
       }
     }
   }
@@ -167,7 +344,12 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refreshState();
+    if (state == AppLifecycleState.resumed) {
+      _refreshState();
+      for (final camera in _savedCameras) {
+        _refreshContinuousStatus(camera.cameraId);
+      }
+    }
   }
 
   void _applyCaptureState(String value) {
@@ -855,6 +1037,36 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               onPressed: () => _startSavedCameraTest(camera.cameraId),
               child: Text('Test saved ${camera.name} for selected length'),
             ),
+          for (final camera in _savedCameras) ...[
+            Text(
+              '${camera.name} native recorder: '
+              '${_continuousStates[camera.cameraId] ?? 'LOADING'}; '
+              'verified segments: ${_readySegmentCounts[camera.cameraId] ?? 0}',
+            ),
+            const Text(
+              'Early continuous test: 30-second RTSP reopen segments, '
+              'explicit gaps, 1 GiB rolling quota. Long-run reliability is unverified.',
+            ),
+            OutlinedButton(
+              onPressed: () => _startContinuous(camera.cameraId),
+              child: Text('Start ${camera.name} continuous test'),
+            ),
+            OutlinedButton(
+              onPressed: () => _stopContinuous(camera.cameraId),
+              child: Text('Stop ${camera.name} continuous test'),
+            ),
+            TextButton(
+              onPressed: () =>
+                  _refreshContinuousStatus(camera.cameraId, announce: true),
+              child: Text('Refresh ${camera.name} recorder state'),
+            ),
+            TextButton(
+              onPressed: () => _playNewestContinuous(camera.cameraId),
+              child: Text('Play newest verified ${camera.name} segment'),
+            ),
+            if (_continuousFeedback[camera.cameraId]?.isNotEmpty == true)
+              Text(_continuousFeedback[camera.cameraId]!),
+          ],
           DropdownButtonFormField<String>(
             initialValue: _routeMode,
             decoration: const InputDecoration(labelText: 'Test network route'),

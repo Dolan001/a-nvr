@@ -522,6 +522,110 @@ void main() {
     );
   });
 
+  testWidgets('continuous controls use only the selected camera ID', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    Map<dynamic, dynamic>? started;
+    Map<dynamic, dynamic>? stopped;
+    Map<dynamic, dynamic>? played;
+    var state = 'IDLE';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'listSavedCameras') {
+        return <Map<String, Object?>>[
+          {'cameraId': cameraId, 'name': 'Imou Ranger 2'},
+        ];
+      }
+      if (call.method == 'getContinuousStatus') {
+        return {
+          'state': state,
+          'active': state == 'WRITING_UNVERIFIED',
+          'readySegments': 0,
+        };
+      }
+      if (call.method == 'startContinuousRecording') {
+        started = call.arguments as Map;
+        state = 'WRITING_UNVERIFIED';
+        return 'START_ACCEPTED';
+      }
+      if (call.method == 'stopContinuousRecording') {
+        stopped = call.arguments as Map;
+        state = 'STOPPED';
+        return 'STOP_ACCEPTED';
+      }
+      if (call.method == 'playNewestContinuousSegment') {
+        played = call.arguments as Map;
+        return 'OPENED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Start Imou Ranger 2 continuous test'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.text('Start Imou Ranger 2 continuous test'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start Imou Ranger 2 continuous test'));
+    await tester.pumpAndSettle();
+    expect(started, {'cameraId': cameraId});
+    await tester.scrollUntilVisible(
+      find.textContaining('WRITING_UNVERIFIED'),
+      -100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.textContaining('WRITING_UNVERIFIED'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Stop Imou Ranger 2 continuous test'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Stop Imou Ranger 2 continuous test'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Stop Imou Ranger 2 continuous test'));
+    await tester.pumpAndSettle();
+    expect(stopped, {'cameraId': cameraId});
+    await tester.scrollUntilVisible(
+      find.textContaining('STOPPED'),
+      -100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.textContaining('STOPPED'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Play newest verified Imou Ranger 2 segment'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.text('Play newest verified Imou Ranger 2 segment'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Play newest verified Imou Ranger 2 segment'));
+    await tester.pumpAndSettle();
+    expect(played, {'cameraId': cameraId});
+    await tester.scrollUntilVisible(
+      find.text('Refresh Imou Ranger 2 recorder state'),
+      -100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.text('Refresh Imou Ranger 2 recorder state'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Refresh Imou Ranger 2 recorder state'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.text('Native recorder: STOPPED; verified segments: 0.'),
+      findsWidgets,
+    );
+  });
+
   testWidgets('missing password after endpoint selection does not start', (
     tester,
   ) async {

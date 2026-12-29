@@ -13,7 +13,11 @@ internal object RecorderRecovery {
             val rows = dao.unsettledSegments(cameraId, 100)
             if (rows.isEmpty()) return true
             for (row in rows) {
-                if (row.state == "DELETING") return false
+                if (row.state == "DELETING") {
+                    if (!RetentionCoordinator.finishDeleting(cameraId, filesDir, dao, row))
+                        return false
+                    continue
+                }
                 val part = ownedPart(cameraId, filesDir, row.relativePath)
                 if (part == null) {
                     if (dao.quarantine(cameraId, row.id, row.byteSize, "PATH_INVALID") != 1)
