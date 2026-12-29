@@ -1,0 +1,94 @@
+package com.example.a_nvr
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+
+/** All media queries are scoped by the immutable camera UUID. */
+@Dao
+internal interface RecorderDao {
+    @Query("SELECT * FROM recorder_intent WHERE cameraId = :cameraId LIMIT 1")
+    fun intent(cameraId: String): RecorderIntentEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    fun insertIntent(intent: RecorderIntentEntity)
+
+    @Query("UPDATE recorder_intent SET desired = :desired, state = :state, " +
+        "activeSessionId = :sessionId, lastErrorCode = :errorCode, updatedUtc = :now " +
+        "WHERE cameraId = :cameraId")
+    fun updateIntent(cameraId: String, desired: Boolean, state: String,
+        sessionId: String?, errorCode: String?, now: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    fun insertSession(session: RecordingSessionEntity)
+
+    @Query("SELECT * FROM recording_session WHERE cameraId = :cameraId AND id = :sessionId LIMIT 1")
+    fun session(cameraId: String, sessionId: String): RecordingSessionEntity?
+
+    @Query("UPDATE recording_session SET state = :state, endedUtc = :endedUtc, " +
+        "lastCheckpointUtc = :checkpointUtc, lastDurableEndUtc = :durableEndUtc, " +
+        "errorCode = :errorCode WHERE cameraId = :cameraId AND id = :sessionId")
+    fun finishSession(cameraId: String, sessionId: String, state: String,
+        endedUtc: Long, checkpointUtc: Long?, durableEndUtc: Long?, errorCode: String?): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    fun insertSegment(segment: RecordingSegmentEntity)
+
+    @Query("SELECT * FROM recording_segment WHERE cameraId = :cameraId AND id = :segmentId LIMIT 1")
+    fun segment(cameraId: String, segmentId: String): RecordingSegmentEntity?
+
+    @Query("SELECT * FROM recording_segment WHERE cameraId = :cameraId " +
+        "AND state IN ('READY', 'RECOVERED') " +
+        "ORDER BY startUtc DESC, id DESC LIMIT 1")
+    fun newestReadySegment(cameraId: String): RecordingSegmentEntity?
+
+    @Query("UPDATE recording_segment SET state = 'FINALIZING', startUtc = :startUtc, endUtc = :endUtc, " +
+        "durationMs = :durationMs, byteSize = :byteSize WHERE cameraId = :cameraId " +
+        "AND id = :segmentId AND state = 'WRITING'")
+    fun markFinalizing(cameraId: String, segmentId: String, startUtc: Long, endUtc: Long,
+        durationMs: Long, byteSize: Long): Int
+
+    @Query("UPDATE recording_segment SET state = 'READY', relativePath = :relativePath " +
+        "WHERE cameraId = :cameraId AND id = :segmentId AND state = 'FINALIZING'")
+    fun markReady(cameraId: String, segmentId: String, relativePath: String): Int
+
+    @Query("UPDATE recording_segment SET state = 'RECOVERED', relativePath = :relativePath, " +
+        "recoveryNote = 'VALIDATED_AFTER_INTERRUPTION' WHERE cameraId = :cameraId " +
+        "AND id = :segmentId AND state = 'FINALIZING'")
+    fun markRecovered(cameraId: String, segmentId: String, relativePath: String): Int
+
+    @Query("UPDATE recording_segment SET state = 'QUARANTINED', byteSize = :byteSize, " +
+        "recoveryNote = :reason WHERE cameraId = :cameraId AND id = :segmentId " +
+        "AND state IN ('WRITING', 'FINALIZING')")
+    fun quarantine(cameraId: String, segmentId: String, byteSize: Long, reason: String): Int
+
+    @Query("SELECT * FROM recording_segment WHERE cameraId = :cameraId " +
+        "AND state IN ('WRITING', 'FINALIZING', 'DELETING') ORDER BY startUtc ASC, id ASC LIMIT :limit")
+    fun unsettledSegments(cameraId: String, limit: Int): List<RecordingSegmentEntity>
+
+    @Query("SELECT COALESCE(SUM(byteSize), 0) FROM recording_segment WHERE cameraId = :cameraId " +
+        "AND state IN ('READY', 'RECOVERED', 'QUARANTINED', 'WRITING', 'FINALIZING')")
+    fun ownedBytes(cameraId: String): Long
+
+    @Query("SELECT COUNT(*) FROM recording_segment WHERE cameraId = :cameraId " +
+        "AND state IN ('READY', 'RECOVERED')")
+    fun readyCount(cameraId: String): Int
+
+    @Query("UPDATE recorder_intent SET state = :state, lastCheckpointUtc = :checkpointUtc, " +
+        "lastDurableEndUtc = :durableEndUtc, lastErrorCode = :errorCode, updatedUtc = :now " +
+        "WHERE cameraId = :cameraId")
+    fun checkpoint(cameraId: String, state: String, checkpointUtc: Long?,
+        durableEndUtc: Long?, errorCode: String?, now: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    fun insertGap(gap: RecordingGapEntity)
+
+    @Query("SELECT * FROM recording_gap WHERE cameraId = :cameraId AND sessionId = :sessionId " +
+        "AND endUtc IS NULL ORDER BY startUtc DESC LIMIT 1")
+    fun openGap(cameraId: String, sessionId: String): RecordingGapEntity?
+
+    @Query("UPDATE recording_gap SET endUtc = :endUtc WHERE cameraId = :cameraId " +
+        "AND id = :gapId AND endUtc IS NULL")
+    fun closeGap(cameraId: String, gapId: String, endUtc: Long): Int
+}

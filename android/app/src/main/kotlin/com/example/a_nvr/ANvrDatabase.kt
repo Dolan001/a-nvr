@@ -2,13 +2,18 @@ package com.example.a_nvr
 
 import android.content.Context
 import androidx.room.Database
+import androidx.room.AutoMigration
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
-/** Initial Room schema. Add explicit migrations as media/session tables land. */
-@Database(entities = [CameraEntity::class], version = 1, exportSchema = true)
+/** Additive recording metadata; v1 camera rows survive the v1-to-v2 migration. */
+@Database(entities = [CameraEntity::class, RecorderIntentEntity::class,
+    RecordingSessionEntity::class, RecordingSegmentEntity::class, RecordingGapEntity::class],
+    version = 3, exportSchema = true, autoMigrations = [
+        AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)])
 internal abstract class ANvrDatabase : RoomDatabase() {
     abstract fun cameras(): CameraDao
+    abstract fun recorder(): RecorderDao
 
     companion object {
         @Volatile private var instance: ANvrDatabase? = null

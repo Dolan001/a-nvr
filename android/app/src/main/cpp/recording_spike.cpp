@@ -22,6 +22,11 @@ struct WriterHandle {
     std::atomic<bool> running{false};
     std::atomic<int64_t> deadline_us{0};
     std::atomic<int64_t> end_us{0};
+    // Sanitized packet timing only; read by the owning service after run returns.
+    int64_t first_receive_utc_ms = 0;
+    int64_t last_receive_utc_ms = 0;
+    int64_t source_span_us = 0;
+    int64_t packet_count = 0;
 };
 
 static int interrupted(void *opaque) {
@@ -38,6 +43,10 @@ static int record(WriterHandle *handle, const char *url, const char *local_addr,
          max_seconds != 3600) ||
         access(path, F_OK) == 0)
         return -1;
+    handle->first_receive_utc_ms = 0;
+    handle->last_receive_utc_ms = 0;
+    handle->source_span_us = 0;
+    handle->packet_count = 0;
     AVFormatContext *input = avformat_alloc_context();
     AVFormatContext *output = nullptr;
     AVPacket *packet = nullptr;
@@ -115,12 +124,17 @@ static int record(WriterHandle *handle, const char *url, const char *local_addr,
             write_failed = true;
             break;
         }
+        const int64_t receive_utc_ms = av_gettime() / 1000;
+        if (handle->first_receive_utc_ms == 0)
+            handle->first_receive_utc_ms = receive_utc_ms;
+        handle->last_receive_utc_ms = receive_utc_ms;
         if (packet_has_ts) {
             if (!have_pts || packet_pts_us < first_pts_us) first_pts_us = packet_pts_us;
             if (!have_pts || packet_pts_us > last_pts_us) last_pts_us = packet_pts_us;
             have_pts = true;
         }
         ++packets_written;
+        handle->packet_count = packets_written;
         const int64_t written_bytes = avio_tell(output->pb);
         limit_result = phase0_storage_limit_result(written_bytes, -1);
         if (limit_result != 0) break;
@@ -146,6 +160,7 @@ static int record(WriterHandle *handle, const char *url, const char *local_addr,
         phase0_completion_result(handle->cancelled.load(), packets_written,
             trailer_ok, first_packet_us ? av_gettime_relative() - first_packet_us : 0,
             have_pts ? last_pts_us - first_pts_us : 0, max_seconds);
+    handle->source_span_us = have_pts ? last_pts_us - first_pts_us : 0;
 
 done:
     av_packet_free(&packet);
@@ -188,6 +203,17 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_example_a_1nvr_NativeWriter_cancel(JNIEnv *, jobject, jlong value) {
     auto *handle = reinterpret_cast<WriterHandle *>(value);
     if (handle) handle->cancelled = true;
+}
+
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_com_example_a_1nvr_NativeWriter_stats(JNIEnv *env, jobject, jlong value) {
+    auto *handle = reinterpret_cast<WriterHandle *>(value);
+    if (!handle || handle->running.load()) return nullptr;
+    const jlong values[4] = {handle->first_receive_utc_ms,
+        handle->last_receive_utc_ms, handle->source_span_us, handle->packet_count};
+    jlongArray result = env->NewLongArray(4);
+    if (result) env->SetLongArrayRegion(result, 0, 4, values);
+    return result;
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -11,6 +11,8 @@ internal object NativeWriter {
 
     external fun create(): Long
     external fun run(handle: Long, url: String, localAddress: String, partPath: String, seconds: Int): Int
+    /** First/last packet receipt UTC ms, source timestamp span us, packet count. */
+    external fun stats(handle: Long): LongArray?
     external fun cancel(handle: Long)
     external fun destroy(handle: Long)
 }
