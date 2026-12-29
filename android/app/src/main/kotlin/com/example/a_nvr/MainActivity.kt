@@ -261,7 +261,7 @@ class MainActivity : FlutterActivity() {
                             path.length > 256 || path.contains("://") || path.any { it.isWhitespace() } ||
                             username.length > 64 || password.length > 128 ||
                             !PhaseZeroRoutePolicy.allowsCapture(routeMode) ||
-                            durationSeconds !in setOf(30, 300, 1800)) {
+                            durationSeconds !in setOf(30, 300, 1800, 3600)) {
                             result.error("INVALID_INPUT", "Enter a private LAN IPv4 address, port and RTSP path.", null)
                             return@setMethodCallHandler
                         }

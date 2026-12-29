@@ -750,6 +750,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               DropdownMenuItem(value: 30, child: Text('30 seconds')),
               DropdownMenuItem(value: 300, child: Text('5 minutes')),
               DropdownMenuItem(value: 1800, child: Text('30 minutes')),
+              DropdownMenuItem(value: 3600, child: Text('1 hour')),
             ],
             onChanged: (value) {
               if (value != null) setState(() => _durationSeconds = value);
@@ -789,7 +790,9 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
                   ? '30-second'
                   : _durationSeconds == 300
                   ? '5-minute'
-                  : '30-minute'} test',
+                  : _durationSeconds == 1800
+                  ? '30-minute'
+                  : '1-hour'} test',
             ),
           ),
           if (_testFeedback.isNotEmpty)

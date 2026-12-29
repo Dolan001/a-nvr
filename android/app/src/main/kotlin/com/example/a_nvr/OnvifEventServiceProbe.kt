@@ -55,10 +55,15 @@ internal object OnvifEventServiceProbe {
                 val probeTypes = listOf("", "<d:Types>tds:Device</d:Types>",
                     "<d:Types>dn:NetworkVideoTransmitter</d:Types>")
                 val multicast = InetAddress.getByName("239.255.255.250")
+                val selectedCamera = InetAddress.getByName(targetHost)
                 for (types in probeTypes) {
                     val probe = """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:dn="http://www.onvif.org/ver10/network/wsdl"><s:Header><a:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</a:Action><a:MessageID>uuid:${UUID.randomUUID()}</a:MessageID><a:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</a:To></s:Header><s:Body><d:Probe>$types</d:Probe></s:Body></s:Envelope>"""
                     val bytes = probe.toByteArray(StandardCharsets.UTF_8)
                     socket.send(DatagramPacket(bytes, bytes.size, multicast, 3702))
+                    if (types.isEmpty()) {
+                        // A selected-camera unicast probe can work when multicast replies are blocked.
+                        socket.send(DatagramPacket(bytes, bytes.size, selectedCamera, 3702))
+                    }
                 }
                 val deadline = SystemClock.elapsedRealtime() + 3500
                 var replies = 0

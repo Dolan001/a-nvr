@@ -34,7 +34,8 @@ static int interrupted(void *opaque) {
 static int record(WriterHandle *handle, const char *url, const char *local_addr,
                   const char *path, int max_seconds) {
     if (!url || !local_addr || !path || !local_addr[0] ||
-        (max_seconds != 30 && max_seconds != 300 && max_seconds != 1800) ||
+        (max_seconds != 30 && max_seconds != 300 && max_seconds != 1800 &&
+         max_seconds != 3600) ||
         access(path, F_OK) == 0)
         return -1;
     AVFormatContext *input = avformat_alloc_context();

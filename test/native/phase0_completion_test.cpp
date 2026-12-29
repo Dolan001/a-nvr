@@ -19,6 +19,10 @@ int main() {
                                     299 * second, 300) == 0);
     assert(phase0_completion_result(false, 54000, true, 1800 * second,
                                     1799 * second, 1800) == 0);
+    assert(phase0_completion_result(false, 108000, true, 3600 * second,
+                                    3596 * second, 3600) == 0);
+    assert(phase0_completion_result(false, 108000, true, 3600 * second,
+                                    3594 * second, 3600) == -9);
     assert(phase0_storage_limit_result(int64_t(768) * 1024 * 1024 - 1,
                                        int64_t(2) * 1024 * 1024 * 1024) == 0);
     assert(phase0_storage_limit_result(int64_t(768) * 1024 * 1024,

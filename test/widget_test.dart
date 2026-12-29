@@ -469,14 +469,14 @@ void main() {
     );
     await tester.tap(find.text('30 seconds'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('5 minutes').last);
+    await tester.tap(find.text('1 hour').last);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Start 5-minute test'));
+    await tester.ensureVisible(find.text('Start 1-hour test'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Start 5-minute test'));
+    await tester.tap(find.text('Start 1-hour test'));
     await tester.pumpAndSettle();
-    expect(captured?['durationSeconds'], 300);
-    expect(find.text('Start 5-minute test'), findsOneWidget);
+    expect(captured?['durationSeconds'], 3600);
+    expect(find.text('Start 1-hour test'), findsOneWidget);
   });
 
   testWidgets('live view is explicit and never starts recording', (
