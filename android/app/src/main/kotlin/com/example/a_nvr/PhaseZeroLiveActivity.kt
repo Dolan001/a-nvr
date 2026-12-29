@@ -23,7 +23,8 @@ import java.util.concurrent.atomic.AtomicReference
 /** Visible-only Phase 0 live RTSP probe. It never controls the recording service. */
 class PhaseZeroLiveActivity : Activity() {
     data class Request(val host: String, val port: Int, val path: String,
-                       val username: String, val password: String)
+                       val username: String, val password: String,
+                       val concurrentTest: Boolean)
 
     companion object {
         val pending = AtomicReference<Request?>(null)
@@ -64,6 +65,11 @@ class PhaseZeroLiveActivity : Activity() {
             status.text = "Live test request unavailable"
             return
         }
+        if (request.concurrentTest &&
+            PhaseZeroRecordingService.reconciledState() != "RUNNING_UNVERIFIED") {
+            status.text = "Capacity test requires an active bounded recording"
+            return
+        }
         val cm = getSystemService(ConnectivityManager::class.java)
         val network = cm.allNetworks.firstOrNull {
             cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
@@ -90,7 +96,9 @@ class PhaseZeroLiveActivity : Activity() {
             media.addListener(object : Player.Listener {
                 override fun onRenderedFirstFrame() {
                     firstFrame = true
-                    status.text = "Live frame rendered. Confirm this is the selected camera."
+                    status.text = if (request.concurrentTest)
+                        "Live frame rendered during recording. Verify the recorder result after this test."
+                    else "Live frame rendered. Confirm this is the selected camera."
                 }
 
                 override fun onPlayerError(error: PlaybackException) {

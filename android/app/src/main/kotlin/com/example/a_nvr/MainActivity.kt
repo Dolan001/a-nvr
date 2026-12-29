@@ -175,6 +175,7 @@ class MainActivity : FlutterActivity() {
                         val username = args?.get("username") as? String ?: ""
                         val password = args?.get("password") as? String ?: ""
                         val routeMode = args?.get("routeMode") as? String ?: "WIFI_LAN"
+                        val concurrentTest = args?.get("concurrentTest") == true
                         if (!validHost(host) || port !in 1..65535 || !path.startsWith("/") ||
                             path.length > 256 || path.contains("://") || path.any { it.isWhitespace() } ||
                             username.length > 64 || password.length > 128) {
@@ -185,11 +186,17 @@ class MainActivity : FlutterActivity() {
                             result.error("ROUTE_UNSUPPORTED", "This live test uses the existing Wi-Fi LAN.", null)
                             return@setMethodCallHandler
                         }
-                        if (PhaseZeroStatePolicy.isTransient(PhaseZeroRecordingService.state.get())) {
+                        val recorderState = PhaseZeroRecordingService.reconciledState()
+                        if (concurrentTest && recorderState != "RUNNING_UNVERIFIED") {
+                            result.error("RECORDING_REQUIRED", "Start a bounded recording test first.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!concurrentTest && PhaseZeroStatePolicy.isTransient(recorderState)) {
                             result.error("RECORDER_ACTIVE", "Finish the current recording test first.", null)
                             return@setMethodCallHandler
                         }
-                        val request = PhaseZeroLiveActivity.Request(host, port, path, username, password)
+                        val request = PhaseZeroLiveActivity.Request(
+                            host, port, path, username, password, concurrentTest)
                         if (!PhaseZeroLiveActivity.pending.compareAndSet(null, request)) {
                             result.error("BUSY", "A live test is already opening.", null)
                             return@setMethodCallHandler

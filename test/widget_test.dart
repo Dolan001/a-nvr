@@ -499,6 +499,7 @@ void main() {
     expect(liveRequest?['host'], '192.168.1.2');
     expect(liveRequest?['password'], 'private-preview-test-value');
     expect(liveRequest?['routeMode'], 'WIFI_LAN');
+    expect(liveRequest?['concurrentTest'], false);
     await tester.scrollUntilVisible(
       find.widgetWithText(TextField, 'Camera password'),
       -180,
@@ -511,6 +512,49 @@ void main() {
           ?.text,
       isEmpty,
     );
+  });
+
+  testWidgets('capacity preview requires an explicit active-recording action', (
+    tester,
+  ) async {
+    Map<dynamic, dynamic>? liveRequest;
+    var recordingCalls = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'RUNNING_UNVERIFIED';
+      if (call.method == 'startPhaseZero') recordingCalls++;
+      if (call.method == 'startPhaseZeroLive') {
+        liveRequest = call.arguments as Map;
+        return 'OPENED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera password'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Camera password'),
+      'capacity-test-value',
+    );
+    tester.testTextInput.hide();
+    await tester.scrollUntilVisible(
+      find.text('Test substream live view during recording'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.text('Test substream live view during recording'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Test substream live view during recording'));
+    await tester.pumpAndSettle();
+    expect(recordingCalls, 0);
+    expect(liveRequest?['concurrentTest'], true);
+    expect(liveRequest?['path'], '/cam/realmonitor?channel=1&subtype=1');
+    expect(liveRequest?['password'], 'capacity-test-value');
   });
 
   testWidgets('manual hotspot is explicit and does not start automatically', (

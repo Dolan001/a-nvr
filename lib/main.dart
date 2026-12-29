@@ -30,6 +30,9 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   final _path = TextEditingController(
     text: '/cam/realmonitor?channel=1&subtype=0',
   );
+  final _capacityPreviewPath = TextEditingController(
+    text: '/cam/realmonitor?channel=1&subtype=1',
+  );
   final _username = TextEditingController();
   final _password = TextEditingController();
   String _routeMode = 'WIFI_LAN';
@@ -191,7 +194,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
     }
   }
 
-  Future<void> _startLive() async {
+  Future<void> _startLive({bool concurrentTest = false}) async {
     if (_username.text.isNotEmpty && _password.text.isEmpty) {
       setState(
         () => _liveFeedback =
@@ -199,22 +202,30 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
       );
       return;
     }
-    setState(() => _liveFeedback = 'Opening bounded live view test…');
+    setState(
+      () => _liveFeedback = concurrentTest
+          ? 'Opening bounded live/recording capacity test…'
+          : 'Opening bounded live view test…',
+    );
     try {
       await _channel
           .invokeMethod<String>('startPhaseZeroLive', <String, Object?>{
             'host': _host.text.trim(),
             'port': int.tryParse(_port.text.trim()) ?? 0,
-            'path': _path.text.trim(),
+            'path': concurrentTest
+                ? _capacityPreviewPath.text.trim()
+                : _path.text.trim(),
             'username': _username.text,
             'password': _password.text,
             'routeMode': _routeMode,
+            'concurrentTest': concurrentTest,
           });
       _password.clear();
       if (mounted) {
         setState(
-          () => _liveFeedback =
-              'Live test opened. Confirm visible motion and camera identity on the native screen.',
+          () => _liveFeedback = concurrentTest
+              ? 'Capacity test opened. Verify moving live video, then refresh the recording result after it ends.'
+              : 'Live test opened. Confirm visible motion and camera identity on the native screen.',
         );
       }
     } on PlatformException catch (error) {
@@ -224,6 +235,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             'INVALID_INPUT' => 'Check the camera address, RTSP port and path.',
             'ROUTE_UNSUPPORTED' =>
               'This live test currently uses the existing Wi-Fi LAN.',
+            'RECORDING_REQUIRED' =>
+              'Start a bounded recording before the capacity test.',
             'RECORDER_ACTIVE' =>
               'Finish the recording test before opening live view.',
             'BUSY' => 'A live view test is already opening.',
@@ -565,6 +578,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
     _host.text = selected.host;
     _port.text = selected.port.toString();
     _path.text = '/cam/realmonitor?channel=1&subtype=0';
+    _capacityPreviewPath.text = '/cam/realmonitor?channel=1&subtype=1';
     _username.clear();
     _password.clear();
     setState(() {
@@ -581,6 +595,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
     _host.dispose();
     _port.dispose();
     _path.dispose();
+    _capacityPreviewPath.dispose();
     _username.dispose();
     _password.dispose();
     super.dispose();
@@ -753,6 +768,23 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             onPressed: _startLive,
             child: const Text('Test 60-second live view'),
           ),
+          if (_state == 'RUNNING_UNVERIFIED') ...[
+            TextField(
+              controller: _capacityPreviewPath,
+              decoration: const InputDecoration(
+                labelText: 'Capacity preview RTSP path',
+                helperText:
+                    'Imou substream candidate; actual support is unverified.',
+              ),
+            ),
+            OutlinedButton(
+              onPressed: () => _startLive(concurrentTest: true),
+              child: const Text('Test substream live view during recording'),
+            ),
+            const Text(
+              'Capacity probe: opening a second camera session may interrupt this test recording. Re-enter the device password before opening live view; verify the recording result afterward.',
+            ),
+          ],
           if (_liveFeedback.isNotEmpty) Text(_liveFeedback),
           const SizedBox(height: 8),
           FilledButton(
