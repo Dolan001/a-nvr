@@ -342,7 +342,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
         setState(
           () => _playbackFeedback = switch (error.code) {
             'BUSY' => 'Finish the active test before playback.',
-            'NO_PENDING_CLIP' => 'No private test clip was found.',
+            'NO_PENDING_CLIP' =>
+              'No metadata-verified test clip is available for the latest result.',
             _ => 'Private playback could not open.',
           },
         );
@@ -810,7 +811,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
           if (_decodeFeedback.isNotEmpty) Text(_decodeFeedback),
           TextButton(
             onPressed: _playNewestClip,
-            child: const Text('Play newest private clip on phone'),
+            child: const Text('Play metadata-verified test clip on phone'),
           ),
           if (_playbackFeedback.isNotEmpty) Text(_playbackFeedback),
           OutlinedButton(onPressed: _stop, child: const Text('Stop test')),

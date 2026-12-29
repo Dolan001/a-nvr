@@ -60,6 +60,17 @@ class PhaseZeroRecordingService : Service() {
             mainHandler.post { stateListeners.forEach { it(value) } }
         }
 
+        private fun publishMetadataVerifiedClip(fileName: String) {
+            if (PhaseZeroClipSelection.playableName("CONTAINER_METADATA_OK", fileName) == null ||
+                statePrefs?.edit()?.putString("state", "CONTAINER_METADATA_OK")
+                    ?.putString("verified_clip", fileName)?.commit() != true) {
+                publishState("STORAGE_ERROR")
+                return
+            }
+            state.set("CONTAINER_METADATA_OK")
+            mainHandler.post { stateListeners.forEach { it("CONTAINER_METADATA_OK") } }
+        }
+
         fun reconciledState(): String {
             val current = state.get()
             val reconciled = PhaseZeroStatePolicy.whenServiceAbsent(current, serviceActive.get())
@@ -219,7 +230,7 @@ class PhaseZeroRecordingService : Service() {
             publishState("RUNNING_UNVERIFIED")
             val result = NativeWriter.run(handle, url, localAddress,
                 output.absolutePath, request.durationSeconds)
-            publishState(when {
+            val terminal = when {
                 cancelled.get() -> if (explicitStop.get()) "STOPPED" else "INTERRUPTED"
                 result == 0 && PhaseZeroClipProbe.check(output) -> "CONTAINER_METADATA_OK"
                 result == 0 -> "CONTAINER_PROBE_FAILED"
@@ -231,7 +242,9 @@ class PhaseZeroRecordingService : Service() {
                 result == -10 -> "FILE_LIMIT_REACHED"
                 result == -11 -> "STORAGE_LOW"
                 else -> "CAPTURE_FAILED"
-            })
+            }
+            if (terminal == "CONTAINER_METADATA_OK") publishMetadataVerifiedClip(output.name)
+            else publishState(terminal)
         } catch (_: UnsatisfiedLinkError) {
             publishState("NATIVE_UNAVAILABLE")
         } catch (_: Exception) {

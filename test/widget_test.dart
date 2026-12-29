@@ -788,15 +788,42 @@ void main() {
     await tester.pumpAndSettle();
     expect(opened, isFalse);
     await tester.scrollUntilVisible(
-      find.text('Play newest private clip on phone'),
+      find.text('Play metadata-verified test clip on phone'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.ensureVisible(find.text('Play newest private clip on phone'));
+    await tester.ensureVisible(find.text('Play metadata-verified test clip on phone'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Play newest private clip on phone'));
+    await tester.tap(find.text('Play metadata-verified test clip on phone'));
     await tester.pumpAndSettle();
     expect(opened, isTrue);
+  });
+
+  testWidgets('failed or missing latest clip is not presented as playable', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'SHORT_CAPTURE';
+      if (call.method == 'playNewestPhaseZeroClip') {
+        throw PlatformException(code: 'NO_PENDING_CLIP');
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Play metadata-verified test clip on phone'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Play metadata-verified test clip on phone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Play metadata-verified test clip on phone'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('No metadata-verified test clip is available for the latest result.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(

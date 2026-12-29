@@ -50,9 +50,9 @@ class PhaseZeroPlaybackActivity : Activity() {
         })
         setContentView(layout)
 
-        val clip = PhaseZeroClipFiles.newest(filesDir)
+        val clip = PhaseZeroClipFiles.playable(this, PhaseZeroRecordingService.reconciledState())
         if (clip == null) {
-            status.text = "No private test clip found"
+            status.text = "No metadata-verified private test clip found"
             return
         }
         try {

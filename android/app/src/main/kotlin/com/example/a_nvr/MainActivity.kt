@@ -160,8 +160,8 @@ class MainActivity : FlutterActivity() {
                         val current = PhaseZeroRecordingService.state.get()
                         if (current in setOf("QUEUED", "CONNECTING", "RUNNING_UNVERIFIED", "STOPPING")) {
                             result.error("BUSY", "Finish the test before playback.", null)
-                        } else if (PhaseZeroClipFiles.newest(filesDir) == null) {
-                            result.error("NO_PENDING_CLIP", "No private test clip found.", null)
+                        } else if (PhaseZeroClipFiles.playable(this, PhaseZeroRecordingService.reconciledState()) == null) {
+                            result.error("NO_PENDING_CLIP", "No metadata-verified private test clip found.", null)
                         } else {
                             startActivity(Intent(this, PhaseZeroPlaybackActivity::class.java))
                             result.success("OPENED")
