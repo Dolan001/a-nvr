@@ -526,6 +526,18 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             'Port 80 answered, but the response was not a valid ONVIF device-service reply.',
           'STANDARD_PATH_UNAVAILABLE' =>
             'The standard port-80 ONVIF device path did not give a usable reply. Event capability remains unknown.',
+          'STANDARD_TIMEOUT' =>
+            'The standard port-80 ONVIF request timed out. Event capability remains unknown.',
+          'STANDARD_TRANSPORT_FAILED' =>
+            'The standard port-80 ONVIF connection failed after TCP reachability. Event capability remains unknown.',
+          'STANDARD_REDIRECT_BLOCKED' =>
+            'The standard ONVIF path redirected; A-NVR did not follow it. Event capability remains unknown.',
+          'STANDARD_REQUEST_REJECTED' =>
+            'Port 80 rejected this ONVIF GetServices request. Event capability remains unknown.',
+          'STANDARD_SERVER_ERROR' =>
+            'Port 80 returned a server error for ONVIF GetServices. Event capability remains unknown.',
+          'PERMISSION_DENIED' =>
+            'Android denied this local ONVIF request. Event capability remains unknown.',
           'NO_WIFI' => 'Connect the phone to the camera Wi-Fi network first.',
           _ => 'Standard ONVIF path check was inconclusive.',
         };

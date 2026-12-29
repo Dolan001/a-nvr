@@ -52,7 +52,13 @@ public final class OnvifProbeXmlTest {
         equal("STANDARD_AUTH_REQUIRED", OnvifProbeXml.classifyStandardDeviceReply(401, null));
         equal("STANDARD_AUTH_REQUIRED", OnvifProbeXml.classifyStandardDeviceReply(403, null));
         equal("STANDARD_PATH_NOT_FOUND", OnvifProbeXml.classifyStandardDeviceReply(404, null));
-        equal("STANDARD_PATH_UNAVAILABLE", OnvifProbeXml.classifyStandardDeviceReply(302, null));
+        equal("STANDARD_REDIRECT_BLOCKED", OnvifProbeXml.classifyStandardDeviceReply(302, null));
+        equal("STANDARD_REQUEST_REJECTED", OnvifProbeXml.classifyStandardDeviceReply(400, null));
+        equal("STANDARD_REQUEST_REJECTED", OnvifProbeXml.classifyStandardDeviceReply(405, null));
+        equal("STANDARD_SERVER_ERROR", OnvifProbeXml.classifyStandardDeviceReply(500, null));
+        equal("STANDARD_TIMEOUT", OnvifProbeXml.classifyStandardDeviceReply(-2, null));
+        equal("STANDARD_TRANSPORT_FAILED", OnvifProbeXml.classifyStandardDeviceReply(-1, null));
+        equal("PERMISSION_DENIED", OnvifProbeXml.classifyStandardDeviceReply(-3, null));
         equal("EVENT_SERVICE_ADVERTISED", OnvifProbeXml.classifyStandardDeviceReply(
             200, xml(prefix + event + suffix)));
         equal("STANDARD_NOT_ONVIF", OnvifProbeXml.classifyStandardDeviceReply(

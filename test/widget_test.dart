@@ -216,6 +216,31 @@ void main() {
     );
   });
 
+  testWidgets('standard ONVIF timeout remains unknown', (tester) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'probeStandardOnvifPath') return 'STANDARD_TIMEOUT';
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Check standard local ONVIF path'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Check standard local ONVIF path'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check standard local ONVIF path'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'The standard port-80 ONVIF request timed out. Event capability remains unknown.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('missing ONVIF reply leaves event capability unknown', (
     tester,
   ) async {

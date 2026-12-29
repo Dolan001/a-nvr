@@ -150,8 +150,14 @@ public final class OnvifProbeXml {
 
     /** A standard-path HTTP reply is only a lead; it never proves live events. */
     public static String classifyStandardDeviceReply(int status, byte[] bytes) {
+        if (status == -3) return "PERMISSION_DENIED";
+        if (status == -2) return "STANDARD_TIMEOUT";
+        if (status == -1) return "STANDARD_TRANSPORT_FAILED";
         if (status == 401 || status == 403) return "STANDARD_AUTH_REQUIRED";
         if (status == 404) return "STANDARD_PATH_NOT_FOUND";
+        if (status >= 300 && status < 400) return "STANDARD_REDIRECT_BLOCKED";
+        if (status == 400 || status == 405) return "STANDARD_REQUEST_REJECTED";
+        if (status >= 500) return "STANDARD_SERVER_ERROR";
         if (status != 200) return "STANDARD_PATH_UNAVAILABLE";
         String services = classifyServices(bytes);
         return "INVALID_RESPONSE".equals(services) ? "STANDARD_NOT_ONVIF" : services;

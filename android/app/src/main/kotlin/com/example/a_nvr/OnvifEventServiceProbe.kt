@@ -13,6 +13,7 @@ import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.UUID
@@ -108,8 +109,12 @@ internal object OnvifEventServiceProbe {
                 setRequestProperty("Content-Type",
                     "application/soap+xml; charset=utf-8; action=\"$GET_SERVICES_ACTION\"")
             }
+        } catch (_: SecurityException) {
+            return -3 to ByteArray(0)
+        } catch (_: SocketTimeoutException) {
+            return -2 to ByteArray(0)
         } catch (_: Exception) {
-            return null
+            return -1 to ByteArray(0)
         }
         return try {
             connection.outputStream.use {
@@ -129,8 +134,12 @@ internal object OnvifEventServiceProbe {
                 }
             } else ByteArray(0)
             status to bytes
+        } catch (_: SecurityException) {
+            -3 to ByteArray(0)
+        } catch (_: SocketTimeoutException) {
+            -2 to ByteArray(0)
         } catch (_: Exception) {
-            null
+            -1 to ByteArray(0)
         } finally {
             connection.disconnect()
         }
