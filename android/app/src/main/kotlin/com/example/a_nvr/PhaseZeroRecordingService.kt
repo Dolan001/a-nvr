@@ -29,7 +29,7 @@ import java.util.concurrent.CopyOnWriteArraySet
 class PhaseZeroRecordingService : Service() {
     data class Request(val host: String, val port: Int, val path: String,
                        val username: String, val password: String, val routeMode: String,
-                       val durationSeconds: Int)
+                       val durationSeconds: Int, val savedCameraId: String? = null)
 
     companion object {
         const val START = "com.example.a_nvr.PHASE0_START"
@@ -217,10 +217,17 @@ class PhaseZeroRecordingService : Service() {
             finish()
             return
         }
+        val selected = if (request.savedCameraId == null) request else
+            loadSavedRequest(request.savedCameraId, request.durationSeconds)
+        if (selected == null) {
+            publishState("SAVED_CAMERA_UNAVAILABLE")
+            finish()
+            return
+        }
         val output = java.io.File(directory, "${UUID.randomUUID()}.mkv.part")
-        val userInfo = if (request.username.isEmpty()) "" else
-            "${android.net.Uri.encode(request.username)}:${android.net.Uri.encode(request.password)}@"
-        val url = "rtsp://$userInfo${request.host}:${request.port}${request.path}"
+        val userInfo = if (selected.username.isEmpty()) "" else
+            "${android.net.Uri.encode(selected.username)}:${android.net.Uri.encode(selected.password)}@"
+        val url = "rtsp://$userInfo${selected.host}:${selected.port}${selected.path}"
         try {
             synchronized(nativeLock) { handle = NativeWriter.create() }
             if (cancelled.get()) {
@@ -264,6 +271,25 @@ class PhaseZeroRecordingService : Service() {
             finish()
         }
     }
+
+    private fun loadSavedRequest(cameraId: String, durationSeconds: Int): Request? = try {
+        if (!CameraSecretEnvelope.isValidCameraId(cameraId)) null
+        else {
+            val camera = ANvrDatabase.get(applicationContext).cameras().find(cameraId)
+            if (camera == null || !camera.enabled || camera.credentialRef != cameraId) null
+            else {
+                val secret = CameraCredentialStore(applicationContext).load(cameraId)
+                if (secret == null || secret.isEmpty()) null
+                else try {
+                    val password = secret.toString(Charsets.UTF_8)
+                    if (!CameraInputPolicy.savedCamera(camera.name, camera.host,
+                            camera.port, camera.path, camera.username, password)) null
+                    else Request(camera.host, camera.port, camera.path, camera.username,
+                        password, "WIFI_LAN", durationSeconds)
+                } finally { secret.fill(0) }
+            }
+        }
+    } catch (_: Exception) { null }
 
     private fun notification(message: String): Notification {
         val open = PendingIntent.getActivity(this, 0,

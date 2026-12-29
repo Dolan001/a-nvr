@@ -506,6 +506,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(request, {'cameraId': 'synthetic-id', 'durationSeconds': 30});
     expect(find.textContaining('Saved-camera test accepted.'), findsOneWidget);
+    await messenger.handlePlatformMessage(
+      'a_nvr/phase0',
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('phaseZeroStateChanged', 'SAVED_CAMERA_UNAVAILABLE'),
+      ),
+      null,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Saved camera setup or device login is unavailable. Re-enter it on the phone.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('missing password after endpoint selection does not start', (

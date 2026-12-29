@@ -152,8 +152,6 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
       if (!mounted) return;
       setState(
         () => _saveFeedback = switch (error.code) {
-          'CREDENTIAL_UNAVAILABLE' =>
-            'Saved camera setup or device login is unavailable. Re-enter it on the phone.',
           'BUSY' => 'Finish the active camera test first.',
           'PERMISSION_DENIED' =>
             'Notification permission is required before capture.',
@@ -176,6 +174,11 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
     if (!mounted) return;
     setState(() {
       _state = value;
+      if (_saveFeedback.startsWith('Saved-camera test accepted.') &&
+          _state == 'SAVED_CAMERA_UNAVAILABLE') {
+        _saveFeedback =
+            'Saved camera setup or device login is unavailable. Re-enter it on the phone.';
+      }
       if (_testFeedback.isNotEmpty) {
         _testFeedback = _state == 'CONTAINER_METADATA_OK'
             ? 'Container metadata passed on this phone. The private clip still needs playback validation.'
@@ -195,6 +198,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             ? 'The test stopped to preserve at least 1 GiB of free space. The partial file remains unverified.'
             : _state == 'HOTSPOT_ROUTE_UNAVAILABLE'
             ? 'No unique local hotspot route was found for this camera. Check that the phone hotspot is on, mobile data is off, and the camera joined it.'
+            : _state == 'SAVED_CAMERA_UNAVAILABLE'
+            ? 'Saved camera setup or device login is unavailable. Re-enter it on the phone.'
             : _state == 'INTERRUPTED'
             ? 'The test was interrupted before a verified result. Its private partial file is not a completed recording; start a new test when ready.'
             : _state == 'QUEUED' ||

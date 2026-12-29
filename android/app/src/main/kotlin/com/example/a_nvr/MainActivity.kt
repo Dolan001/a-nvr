@@ -133,45 +133,23 @@ class MainActivity : FlutterActivity() {
                             result.error("BUSY", "A camera operation is active.", null)
                             return@setMethodCallHandler
                         }
-                        Thread({
-                            val request = try {
-                                val camera = ANvrDatabase.get(applicationContext).cameras().find(cameraId)
-                                if (camera == null || !camera.enabled || camera.credentialRef != cameraId) null
-                                else {
-                                    val secret = CameraCredentialStore(applicationContext).load(cameraId)
-                                    if (secret == null || secret.isEmpty()) null
-                                    else try {
-                                        val password = secret.toString(Charsets.UTF_8)
-                                        if (!CameraInputPolicy.savedCamera(camera.name, camera.host,
-                                                camera.port, camera.path, camera.username, password)) null
-                                        else PhaseZeroRecordingService.Request(camera.host, camera.port,
-                                            camera.path, camera.username, password, "WIFI_LAN", durationSeconds)
-                                    } finally { secret.fill(0) }
-                                }
-                            } catch (_: Exception) { null }
-                            runOnUiThread {
-                                if (request == null) {
-                                    result.error("CREDENTIAL_UNAVAILABLE",
-                                        "Saved camera setup or device login is unavailable.", null)
-                                } else if (PhaseZeroStatePolicy.isTransient(
-                                        PhaseZeroRecordingService.reconciledState()) ||
-                                    !PhaseZeroRecordingService.pending.compareAndSet(null, request)) {
-                                    result.error("BUSY", "A capture test is already active.", null)
-                                } else {
-                                    try {
-                                        PhaseZeroRecordingService.publishState("QUEUED")
-                                        startForegroundService(Intent(this, PhaseZeroRecordingService::class.java)
-                                            .setAction(PhaseZeroRecordingService.START))
-                                        result.success("QUEUED")
-                                    } catch (_: RuntimeException) {
-                                        PhaseZeroRecordingService.pending.set(null)
-                                        PhaseZeroRecordingService.publishState("FGS_NOT_ALLOWED")
-                                        result.error("FGS_NOT_ALLOWED",
-                                            "Android did not allow the capture service to start.", null)
-                                    }
-                                }
-                            }
-                        }, "a-nvr-saved-camera-test").start()
+                        val request = PhaseZeroRecordingService.Request("", 0, "", "", "",
+                            "WIFI_LAN", durationSeconds, cameraId)
+                        if (!PhaseZeroRecordingService.pending.compareAndSet(null, request)) {
+                            result.error("BUSY", "A capture test is already queued.", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            PhaseZeroRecordingService.publishState("QUEUED")
+                            startForegroundService(Intent(this, PhaseZeroRecordingService::class.java)
+                                .setAction(PhaseZeroRecordingService.START))
+                            result.success("QUEUED")
+                        } catch (_: RuntimeException) {
+                            PhaseZeroRecordingService.pending.set(null)
+                            PhaseZeroRecordingService.publishState("FGS_NOT_ALLOWED")
+                            result.error("FGS_NOT_ALLOWED",
+                                "Android did not allow the capture service to start.", null)
+                        }
                     }
                     "getPhaseZeroEnvironment" -> result.success(mapOf(
                         "androidApi" to Build.VERSION.SDK_INT,
