@@ -1,5 +1,7 @@
 # Security, privacy and threat model
 
+Phase 0 ONVIF HTTP note (29 December 2026): the APK explicitly permits cleartext traffic so Android's HTTP stack can query a local camera whose private numeric address is entered by the owner. This manifest flag is app-wide; every HTTP call site must still restrict its destination to the authorized private camera/route, reject cross-host redirects, bound response size/time, and avoid sending credentials until identity and authentication are established. It does not make local HTTP confidential or prove the camera's identity. See docs/STATUS.md for the pending real-device recheck.
+
 Scope: authorized owner camera only, user-controlled local storage. Assets: camera credentials, home video/audio, snapshots, IP addresses, timeline and export files. Threats: LAN sniffing, stolen unlocked phone, malicious LAN device/RTSP payload, path traversal, accidental deletion, credential logging, dependency compromise, unintended recording. RTSP may be unencrypted even when credentials use digest; do not imply end-to-end encryption. Use trusted WPA2/WPA3 network or segregated camera LAN with necessary firewall rules. No public port forwarding; P2 VPN only.
 
 | Threat | Required control |

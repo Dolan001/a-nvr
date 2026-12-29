@@ -241,6 +241,33 @@ void main() {
     );
   });
 
+  testWidgets('local HTTP policy failure stays distinct from camera failure', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'probeStandardOnvifPath') {
+        return 'STANDARD_HTTP_DISABLED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Check standard local ONVIF path'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Check standard local ONVIF path'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check standard local ONVIF path'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Android blocked local HTTP for this build. Event capability remains unknown.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('missing ONVIF reply leaves event capability unknown', (
     tester,
   ) async {
@@ -557,16 +584,11 @@ void main() {
     expect(liveRequest?['password'], 'capacity-test-value');
   });
 
-  testWidgets('manual hotspot is explicit and does not start automatically', (
+  testWidgets('Phase 0 offers only the existing Wi-Fi LAN route', (
     tester,
   ) async {
-    Map<dynamic, dynamic>? sent;
     messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'getPhaseZeroState') return 'QUEUED';
-      if (call.method == 'startPhaseZero') {
-        sent = call.arguments as Map;
-        return 'QUEUED';
-      }
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
       return null;
     });
     await tester.pumpWidget(const ANvrApp());
@@ -576,26 +598,8 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.ensureVisible(find.text('Existing Wi-Fi LAN'));
-    await tester.tap(find.text('Existing Wi-Fi LAN'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Phone hotspot (manual setup)').last);
-    await tester.pumpAndSettle();
-    expect(
-      find.text(
-        'Enable the hotspot in Android Settings and join the camera to it first. A-NVR does not start or configure the hotspot.',
-      ),
-      findsOneWidget,
-    );
-    await tester.scrollUntilVisible(
-      find.text('Start 30-second test'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(find.text('Start 30-second test'));
-    await tester.tap(find.text('Start 30-second test'));
-    await tester.pumpAndSettle();
-    expect(sent?['routeMode'], 'PHONE_HOTSPOT');
+    expect(find.text('Existing Wi-Fi LAN'), findsOneWidget);
+    expect(find.text('Phone hotspot (manual setup)'), findsNothing);
   });
 
   testWidgets('start error is shown beside the button', (tester) async {

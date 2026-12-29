@@ -150,6 +150,7 @@ public final class OnvifProbeXml {
 
     /** A standard-path HTTP reply is only a lead; it never proves live events. */
     public static String classifyStandardDeviceReply(int status, byte[] bytes) {
+        if (status == -4) return "STANDARD_HTTP_DISABLED";
         if (status == -3) return "PERMISSION_DENIED";
         if (status == -2) return "STANDARD_TIMEOUT";
         if (status == -1) return "STANDARD_TRANSPORT_FAILED";

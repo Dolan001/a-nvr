@@ -1,4 +1,5 @@
 # Roadmap, architecture decision records and risk register
+**Owner amendment (29 December 2026):** docs/18_WIFI_ONLY_SCOPE.md supersedes manual-hotspot P0 phase/gate decisions below. Existing Wi-Fi LAN remains P0; manual hotspot is future work.
 
 ## Phases and gates
 | Phase | Deliverables | Gate before proceeding |
@@ -57,3 +58,6 @@ Accepted planning decision: keep Flutter + Kotlin/JNI; native started service in
 
 ## ADR-023 — selectable Home and camera-isolated media (v1.6)
 Accepted owner requirement: persistent List/Live Grid switch; List default to minimize cost; foreground-only bounded grid, preview lower priority than recording. Camera-specific libraries with native ownership validation; no aggregate media feed. Existing per-camera storage layout retained. Phase 0 probes dual preview feasibility when possible, not production UI; Phase 1 contracts; Phase 3 implementation and UI-06–13; Phase 4 PERF-07 and regression. Earlier no-live-grid decision superseded; other scope unchanged.
+
+## ADR-024 — defer manual phone hotspot (29 December 2026)
+Accepted owner instruction: manual phone hotspot moves to future development; existing Wi-Fi LAN with and without WAN is the P0 transport. Keep the route wire value and prototype isolated but remove hotspot selection from the Phase 0 UI and reject hotspot capture requests at the current native start boundary. Defer NET-05/06/17, BG-07 and hotspot-specific repeats; preserve all other camera, event, image, background and offline gates. docs/18_WIFI_ONLY_SCOPE.md is the priority map. This supersedes only the manual-hotspot P0 parts of ADR-017/021/022/023 and related phase text.

@@ -260,7 +260,7 @@ class MainActivity : FlutterActivity() {
                         if (!validHost(host) || port !in 1..65535 || !path.startsWith("/") ||
                             path.length > 256 || path.contains("://") || path.any { it.isWhitespace() } ||
                             username.length > 64 || password.length > 128 ||
-                            routeMode !in setOf("WIFI_LAN", "PHONE_HOTSPOT") ||
+                            !PhaseZeroRoutePolicy.allowsCapture(routeMode) ||
                             durationSeconds !in setOf(30, 300, 1800)) {
                             result.error("INVALID_INPUT", "Enter a private LAN IPv4 address, port and RTSP path.", null)
                             return@setMethodCallHandler

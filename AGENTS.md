@@ -1,5 +1,8 @@
 # Agent instructions — A-NVR
 
+## Owner transport scope amendment (29 December 2026)
+Read docs/18_WIFI_ONLY_SCOPE.md. The owner moved manual phone hotspot and its physical gates to future development. Existing Wi-Fi LAN with and without WAN remains P0. This supersedes only earlier manual-hotspot P0 priority statements below; retain reserved values and do not claim hotspot support. Other P0 camera, event, image, background and security gates remain.
+
 ## Contract
 Read README, docs/STATUS.md, current phase requirements and relevant docs. PRD defines behavior, TRD and contracts define interfaces; ADR explains choices. If a conflict exists, stop the affected change, record it and propose a resolution. Do not silently widen scope. Implement one phase at a time; never mark a gate passed without evidence.
 

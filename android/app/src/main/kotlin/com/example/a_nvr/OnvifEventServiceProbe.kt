@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.SystemClock
+import android.security.NetworkSecurityPolicy
 import java.io.ByteArrayOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -99,6 +100,9 @@ internal object OnvifEventServiceProbe {
     }
 
     private fun requestServices(network: Network, url: URL, timeoutMs: Int): Pair<Int, ByteArray>? {
+        if (!NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(url.host)) {
+            return -4 to ByteArray(0)
+        }
         val connection = try {
             (network.openConnection(url, Proxy.NO_PROXY) as HttpURLConnection).apply {
                 requestMethod = "POST"

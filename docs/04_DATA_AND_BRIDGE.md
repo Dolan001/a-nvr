@@ -1,4 +1,5 @@
 # Data model and platform bridge v1
+**Transport priority override:** docs/18_WIFI_ONLY_SCOPE.md reserves `PHONE_HOTSPOT` for future work. P0 bridge capture requests admit existing Wi-Fi only; wire values stay reserved.
 
 ## Ownership and schema
 Room is canonical; Flutter has no second SQLite database. UUID strings generated on Kotlin side, UTC epoch ms as signed 64-bit integers, sizes in bytes; enums as stable strings. Foreign keys with explicit deletion workflow (not cascading media without file coordination). Index all timeline and retention query keys. Export Room schema JSON and test migrations.

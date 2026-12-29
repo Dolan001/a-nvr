@@ -1,4 +1,5 @@
 # A-NVR — Codex project specification
+Current owner transport scope: existing Wi-Fi LAN is P0; manual phone hotspot is future development. See `docs/18_WIFI_ONLY_SCOPE.md`, which supersedes earlier hotspot priority text in this planning baseline.
 Version 1.6 · 26 December 2026 · Planning baseline (not implemented)
 
 Project name and future Android app display name: **A-NVR**.
@@ -32,6 +33,7 @@ Build a local-first Android NVR for owner-authorized Imou Ranger 2, Meari S1 Plu
 | docs/15_NETWORK_TRANSPORTS.md | Wireless-first networking, hotspot and deferred wired options |
 | docs/16_LIGHTWEIGHT_BACKGROUND.md | Performance and independent background lifecycle |
 | docs/17_HOME_AND_CAMERA_LIBRARY.md | Selectable live grid/list and isolated camera media libraries |
+| docs/18_WIFI_ONLY_SCOPE.md | Owner-approved transport scope amendment; existing Wi-Fi P0, manual hotspot future |
 | docs/12_REFERENCES.md | Primary documentation links |
 | contracts/bridge-v1.schema.json | Machine-readable response/event envelope examples and validation |
 | prompts/00_MASTER_PROMPT.md | Initial Codex instruction |

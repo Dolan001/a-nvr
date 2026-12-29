@@ -58,6 +58,7 @@ public final class OnvifProbeXmlTest {
         equal("STANDARD_SERVER_ERROR", OnvifProbeXml.classifyStandardDeviceReply(500, null));
         equal("STANDARD_TIMEOUT", OnvifProbeXml.classifyStandardDeviceReply(-2, null));
         equal("STANDARD_TRANSPORT_FAILED", OnvifProbeXml.classifyStandardDeviceReply(-1, null));
+        equal("STANDARD_HTTP_DISABLED", OnvifProbeXml.classifyStandardDeviceReply(-4, null));
         equal("PERMISSION_DENIED", OnvifProbeXml.classifyStandardDeviceReply(-3, null));
         equal("EVENT_SERVICE_ADVERTISED", OnvifProbeXml.classifyStandardDeviceReply(
             200, xml(prefix + event + suffix)));

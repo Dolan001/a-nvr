@@ -1,4 +1,5 @@
 # Home layouts and camera-isolated libraries — v1.6
+**Transport priority override:** docs/18_WIFI_ONLY_SCOPE.md moves manual-hotspot UI repeats to future work. Existing Wi-Fi Home/library gates remain P0.
 
 ## Scope
 P0, FR-40/41. Owner selects live grid or connected-camera list on Home. Every video, image and camera event belongs to its original camera UUID and is browsed separately. This supersedes only the v1.5 blanket restriction against live dashboard previews. All background recording, offline, native-event and network scope remain intact.

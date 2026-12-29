@@ -1,4 +1,5 @@
 # Lightweight UI and independent background recording — v1.5
+**Transport priority override:** docs/18_WIFI_ONLY_SCOPE.md moves manual-hotspot background/performance repeats to future work. Existing Wi-Fi background/performance gates remain P0.
 
 ## Scope and mandatory invariants
 P0 for both continuous and camera-origin event modes, video and images, on ordinary Wi-Fi (WAN optional) and user-managed hotspot. Support two independently configured cameras subject to physical capability and admission testing. No change to v1.4 network priorities, event sources, audio defaults or storage policy. A lightweight UI must not remove any existing P0 function. The following numerical budgets are proposed engineering targets, not measured claims. Phase 0 records device baselines; revisions require an evidence-backed ADR and owner approval, not silent relaxation.

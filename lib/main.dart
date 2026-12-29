@@ -543,6 +543,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             'The standard port-80 ONVIF request timed out. Event capability remains unknown.',
           'STANDARD_TRANSPORT_FAILED' =>
             'The standard port-80 ONVIF connection failed after TCP reachability. Event capability remains unknown.',
+          'STANDARD_HTTP_DISABLED' =>
+            'Android blocked local HTTP for this build. Event capability remains unknown.',
           'STANDARD_REDIRECT_BLOCKED' =>
             'The standard ONVIF path redirected; A-NVR did not follow it. Event capability remains unknown.',
           'STANDARD_REQUEST_REJECTED' =>
@@ -732,19 +734,11 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
                 value: 'WIFI_LAN',
                 child: Text('Existing Wi-Fi LAN'),
               ),
-              DropdownMenuItem(
-                value: 'PHONE_HOTSPOT',
-                child: Text('Phone hotspot (manual setup)'),
-              ),
             ],
             onChanged: (value) {
               if (value != null) setState(() => _routeMode = value);
             },
           ),
-          if (_routeMode == 'PHONE_HOTSPOT')
-            const Text(
-              'Enable the hotspot in Android Settings and join the camera to it first. A-NVR does not start or configure the hotspot.',
-            ),
           const SizedBox(height: 16),
           DropdownButtonFormField<int>(
             initialValue: _durationSeconds,
