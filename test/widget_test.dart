@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:a_nvr/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -624,6 +626,44 @@ void main() {
       find.text('Native recorder: STOPPED; verified segments: 0.'),
       findsWidgets,
     );
+  });
+
+  testWidgets('recorder refresh shows progress and a bounded timeout', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    final pending = Completer<Map<String, Object?>>();
+    var hang = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'listSavedCameras') {
+        return <Map<String, Object?>>[
+          {'cameraId': cameraId, 'name': 'Imou Ranger 2'},
+        ];
+      }
+      if (call.method == 'getContinuousStatus') {
+        if (hang) return pending.future;
+        return {'state': 'STOPPED', 'active': false, 'readySegments': 2};
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Refresh Imou Ranger 2 recorder state'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.text('Refresh Imou Ranger 2 recorder state'),
+    );
+    hang = true;
+    await tester.tap(find.text('Refresh Imou Ranger 2 recorder state'));
+    await tester.pump();
+    expect(find.text('Refreshing native recorder state…'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 9));
+    await tester.pump();
+    expect(find.text('Recording status timed out.'), findsWidgets);
   });
 
   testWidgets('missing password after endpoint selection does not start', (

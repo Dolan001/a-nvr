@@ -127,8 +127,10 @@ internal class ContinuousRecordingService : Service() {
             var failureCount = 0
             while (!stopRequested.get()) {
                 if (!RetentionCoordinator.enforce(cameraId, filesDir, dao,
-                        MAX_OWNED_BYTES, null))
+                        MAX_OWNED_BYTES, null, stopRequested::get)) {
+                    if (stopRequested.get()) break
                     throw RecorderFailure("STORAGE_QUOTA_BLOCKED")
+                }
                 val segment = try {
                     writeOneSegment(cameraId, sessionId, camera.host, camera.port,
                         camera.path, camera.username, password, lastDurableEndUtc)
@@ -156,9 +158,12 @@ internal class ContinuousRecordingService : Service() {
                 lastDurableEndUtc = segment.endUtc
                 dao.checkpoint(cameraId, "RECORDING", System.currentTimeMillis(),
                     lastDurableEndUtc, null, System.currentTimeMillis())
-                if (!RetentionCoordinator.enforce(cameraId, filesDir, dao,
-                        MAX_OWNED_BYTES, segment.id))
+                if (!stopRequested.get() &&
+                    !RetentionCoordinator.enforce(cameraId, filesDir, dao,
+                        MAX_OWNED_BYTES, segment.id, stopRequested::get)) {
+                    if (stopRequested.get()) break
                     throw RecorderFailure("STORAGE_QUOTA_BLOCKED")
+                }
             }
             finalCode = if (stopRequested.get()) "STOPPED" else "FAILED"
         } catch (failure: RecorderFailure) {

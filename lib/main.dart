@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -118,11 +120,18 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
     bool announce = false,
   }) async {
     final generation = _cameraListGeneration;
-    try {
-      final status = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'getContinuousStatus',
-        {'cameraId': cameraId},
+    if (announce && mounted) {
+      setState(
+        () =>
+            _continuousFeedback[cameraId] = 'Refreshing native recorder state…',
       );
+    }
+    try {
+      final status = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('getContinuousStatus', {
+            'cameraId': cameraId,
+          })
+          .timeout(const Duration(seconds: 8));
       if (!mounted ||
           generation != _cameraListGeneration ||
           !_savedCameras.any((camera) => camera.cameraId == cameraId)) {
@@ -166,7 +175,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
         _readySegmentCounts[cameraId] = count is int && count >= 0 ? count : 0;
       });
       if (announce) {
-        final message = 'Native recorder: ${_continuousStates[cameraId]}; '
+        final message =
+            'Native recorder: ${_continuousStates[cameraId]}; '
             'verified segments: ${_readySegmentCounts[cameraId]}.';
         setState(() => _continuousFeedback[cameraId] = message);
         _showRecorderMessage(message);
@@ -175,7 +185,9 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
       if (mounted) {
         setState(() {
           _continuousStates[cameraId] = 'UNAVAILABLE';
-          if (announce) _continuousFeedback[cameraId] = 'Recording status unavailable.';
+          if (announce) {
+            _continuousFeedback[cameraId] = 'Recording status unavailable.';
+          }
         });
       }
       if (announce) _showRecorderMessage('Recording status unavailable.');
@@ -183,10 +195,19 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
       if (mounted) {
         setState(() {
           _continuousStates[cameraId] = 'UNAVAILABLE';
-          if (announce) _continuousFeedback[cameraId] = 'Recording status unavailable.';
+          if (announce) {
+            _continuousFeedback[cameraId] = 'Recording status unavailable.';
+          }
         });
       }
       if (announce) _showRecorderMessage('Recording status unavailable.');
+    } on TimeoutException {
+      if (mounted && announce) {
+        setState(
+          () => _continuousFeedback[cameraId] = 'Recording status timed out.',
+        );
+        _showRecorderMessage('Recording status timed out.');
+      }
     }
   }
 
@@ -243,10 +264,13 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   }
 
   Future<void> _playNewestContinuous(String cameraId) async {
+    setState(() => _continuousFeedback[cameraId] = 'Opening verified segment…');
     try {
-      await _channel.invokeMethod<String>('playNewestContinuousSegment', {
-        'cameraId': cameraId,
-      });
+      await _channel
+          .invokeMethod<String>('playNewestContinuousSegment', {
+            'cameraId': cameraId,
+          })
+          .timeout(const Duration(seconds: 8));
       if (mounted) {
         setState(
           () => _continuousFeedback[cameraId] =
@@ -269,6 +293,13 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               'Recording playback is unavailable.',
         );
         _showRecorderMessage(_continuousFeedback[cameraId]!);
+      }
+    } on TimeoutException {
+      if (mounted) {
+        setState(
+          () => _continuousFeedback[cameraId] = 'Recording playback timed out.',
+        );
+        _showRecorderMessage('Recording playback timed out.');
       }
     }
   }
