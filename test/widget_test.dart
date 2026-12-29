@@ -166,6 +166,8 @@ void main() {
       180,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text('Check camera ONVIF event service'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Check camera ONVIF event service'));
     await tester.pumpAndSettle();
     expect(sent?['host'], '10.0.0.20');
@@ -283,6 +285,8 @@ void main() {
       180,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text('Check camera ONVIF event service'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Check camera ONVIF event service'));
     await tester.pumpAndSettle();
     expect(
@@ -310,6 +314,8 @@ void main() {
       180,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text('Check camera ONVIF event service'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Check camera ONVIF event service'));
     await tester.pumpAndSettle();
     expect(
@@ -406,6 +412,64 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Refresh test result'), findsOneWidget);
+  });
+
+  testWidgets('save camera setup clears password and lists names only', (
+    tester,
+  ) async {
+    Map<dynamic, dynamic>? saved;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'listSavedCameras') {
+        return saved == null
+            ? <Map<String, Object?>>[]
+            : <Map<String, Object?>>[
+                {'cameraId': 'synthetic-id', 'name': 'Imou Ranger 2'},
+              ];
+      }
+      if (call.method == 'saveCamera') {
+        saved = call.arguments as Map;
+        return <String, Object?>{
+          'cameraId': 'synthetic-id',
+          'name': 'Imou Ranger 2',
+        };
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
+      '192.168.1.25',
+    );
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Camera username'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Camera username'),
+      'device',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Camera password'),
+      'synthetic-secret',
+    );
+    tester.testTextInput.hide();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save camera setup securely'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save camera setup securely'));
+    await tester.pumpAndSettle();
+    expect(saved?['host'], '192.168.1.25');
+    expect(saved?['password'], 'synthetic-secret');
+    expect(find.text('synthetic-secret'), findsNothing);
+    expect(find.text('Saved camera setups: Imou Ranger 2'), findsOneWidget);
   });
 
   testWidgets('missing password after endpoint selection does not start', (
@@ -917,18 +981,20 @@ void main() {
       );
       await tester.scrollUntilVisible(
         find.widgetWithText(TextField, 'Camera username'),
-        180,
+        -120,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.pumpAndSettle();
       final userField = tester.widget<TextField>(
         find.widgetWithText(TextField, 'Camera username'),
       );
       expect(userField.controller?.text, isEmpty);
       await tester.scrollUntilVisible(
         find.widgetWithText(TextField, 'Camera password'),
-        180,
+        120,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.pumpAndSettle();
       final passwordField = tester.widget<TextField>(
         find.widgetWithText(TextField, 'Camera password'),
       );

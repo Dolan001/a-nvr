@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -16,6 +17,8 @@ class MainActivity : FlutterActivity() {
     private val probing = AtomicBoolean(false)
     private val endpointProbing = AtomicBoolean(false)
     private val eventServiceProbing = AtomicBoolean(false)
+    private val cameraSaving = AtomicBoolean(false)
+    private val cameraListing = AtomicBoolean(false)
     private var stateChannel: MethodChannel? = null
     private val stateListener: (String) -> Unit = { value ->
         stateChannel?.invokeMethod("phaseZeroStateChanged", value)
@@ -42,6 +45,75 @@ class MainActivity : FlutterActivity() {
         stateChannel = channel
         channel.setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "saveCamera" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val name = (args?.get("name") as? String)?.trim() ?: ""
+                        val host = args?.get("host") as? String ?: ""
+                        val port = args?.get("port") as? Int ?: 0
+                        val path = args?.get("path") as? String ?: ""
+                        val username = args?.get("username") as? String ?: ""
+                        val password = args?.get("password") as? String ?: ""
+                        if (!CameraInputPolicy.savedCamera(name, host, port, path,
+                                username, password)) {
+                            result.error("INVALID_INPUT", "Enter a valid local camera setup and device login.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (PhaseZeroStatePolicy.isTransient(PhaseZeroRecordingService.reconciledState()) ||
+                            !cameraSaving.compareAndSet(false, true)) {
+                            result.error("BUSY", "Finish the active camera operation first.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val cameraId = UUID.randomUUID().toString()
+                            val secret = password.toByteArray(Charsets.UTF_8)
+                            var secretStored = false
+                            val outcome = try {
+                                val credentials = CameraCredentialStore(applicationContext)
+                                if (!credentials.save(cameraId, secret)) {
+                                    throw IllegalStateException("Credential commit failed")
+                                }
+                                secretStored = true
+                                val now = System.currentTimeMillis()
+                                ANvrDatabase.get(applicationContext).cameras().insert(CameraEntity(
+                                    cameraId, name, host, port, path, username, cameraId,
+                                    "MAIN", false, now, now, true))
+                                cameraId
+                            } catch (_: Exception) {
+                                if (secretStored) {
+                                    try { CameraCredentialStore(applicationContext).delete(cameraId) }
+                                    catch (_: Exception) { }
+                                }
+                                null
+                            } finally {
+                                secret.fill(0)
+                            }
+                            runOnUiThread {
+                                cameraSaving.set(false)
+                                if (outcome == null) result.error("STORAGE_ERROR",
+                                    "Camera setup could not be saved securely.", null)
+                                else result.success(mapOf("cameraId" to outcome, "name" to name))
+                            }
+                        }, "a-nvr-camera-save").start()
+                    }
+                    "listSavedCameras" -> {
+                        if (!cameraListing.compareAndSet(false, true)) {
+                            result.error("BUSY", "Camera list is already loading.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val cameras = try {
+                                ANvrDatabase.get(applicationContext).cameras().list().map {
+                                    mapOf("cameraId" to it.id, "name" to it.name)
+                                }
+                            } catch (_: Exception) { null }
+                            runOnUiThread {
+                                cameraListing.set(false)
+                                if (cameras == null) result.error("STORAGE_ERROR",
+                                    "Saved cameras could not be loaded.", null)
+                                else result.success(cameras)
+                            }
+                        }, "a-nvr-camera-list").start()
+                    }
                     "getPhaseZeroEnvironment" -> result.success(mapOf(
                         "androidApi" to Build.VERSION.SDK_INT,
                         "ffmpegLoaded" to loadFfmpegLibraries(),
@@ -303,17 +375,7 @@ class MainActivity : FlutterActivity() {
             }
     }
 
-    private fun validHost(host: String): Boolean {
-        val parts = host.split('.')
-        if (parts.size != 4) return false
-        if (parts.any { !it.matches(Regex("(0|[1-9][0-9]{0,2})")) }) return false
-        val bytes = parts.map { it.toIntOrNull() ?: return false }
-        if (bytes.any { it !in 0..255 }) return false
-        return bytes[0] == 10 ||
-            (bytes[0] == 172 && bytes[1] in 16..31) ||
-            (bytes[0] == 192 && bytes[1] == 168) ||
-            (bytes[0] == 169 && bytes[1] == 254)
-    }
+    private fun validHost(host: String): Boolean = CameraInputPolicy.privateIpv4(host)
 
     private fun loadFfmpegLibraries(): Boolean = try {
         System.loadLibrary("avutil")

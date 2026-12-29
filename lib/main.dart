@@ -26,6 +26,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   static const _channel = MethodChannel('a_nvr/phase0');
   late final Future<Map<String, Object?>?> _environment = _readEnvironment();
   final _host = TextEditingController();
+  final _cameraName = TextEditingController(text: 'Imou Ranger 2');
   final _port = TextEditingController(text: '554');
   final _path = TextEditingController(
     text: '/cam/realmonitor?channel=1&subtype=0',
@@ -48,6 +49,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   String _portProbeFeedback = '';
   String _eventProbeFeedback = '';
   String _standardOnvifFeedback = '';
+  String _saveFeedback = '';
+  List<String> _savedCameraNames = [];
   List<({String host, int port, String source})> _candidates = [];
   ({String host, int port, String source})? _selectedCandidate;
 
@@ -61,6 +64,53 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
       }
     });
     _refreshState();
+    _loadSavedCameras();
+  }
+
+  Future<void> _loadSavedCameras() async {
+    try {
+      final rows = await _channel.invokeMethod<List<dynamic>>('listSavedCameras');
+      if (!mounted) return;
+      setState(() => _savedCameraNames = (rows ?? [])
+          .whereType<Map>()
+          .map((row) => row['name'])
+          .whereType<String>()
+          .toList());
+    } on PlatformException {
+      if (mounted) setState(() => _saveFeedback = 'Saved camera list unavailable.');
+    } on MissingPluginException {
+      if (mounted) setState(() => _saveFeedback = 'Saved camera list unavailable.');
+    }
+  }
+
+  Future<void> _saveCamera() async {
+    if (_username.text.trim().isEmpty || _password.text.isEmpty) {
+      setState(() => _saveFeedback = 'Enter the camera device login before saving.');
+      return;
+    }
+    setState(() => _saveFeedback = 'Saving camera setup locally…');
+    try {
+      await _channel.invokeMethod<Map<dynamic, dynamic>>('saveCamera', {
+        'name': _cameraName.text.trim(),
+        'host': _host.text.trim(),
+        'port': int.tryParse(_port.text.trim()) ?? 0,
+        'path': _path.text.trim(),
+        'username': _username.text,
+        'password': _password.text,
+      });
+      _password.clear();
+      if (!mounted) return;
+      setState(() => _saveFeedback =
+          'Camera setup saved locally. Saved-camera recording is still being implemented.');
+      await _loadSavedCameras();
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(() => _saveFeedback = error.code == 'INVALID_INPUT'
+          ? 'Check the camera name, private address, RTSP path and device login.'
+          : 'Camera setup could not be saved securely.');
+    } on MissingPluginException {
+      if (mounted) setState(() => _saveFeedback = 'Camera setup is unavailable.');
+    }
   }
 
   @override
@@ -596,6 +646,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
     WidgetsBinding.instance.removeObserver(this);
     _channel.setMethodCallHandler(null);
     _host.dispose();
+    _cameraName.dispose();
     _port.dispose();
     _path.dispose();
     _capacityPreviewPath.dispose();
@@ -679,6 +730,10 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             ),
           const SizedBox(height: 8),
           TextField(
+            controller: _cameraName,
+            decoration: const InputDecoration(labelText: 'Camera name'),
+          ),
+          TextField(
             controller: _host,
             decoration: const InputDecoration(
               labelText: 'Camera LAN IPv4 address',
@@ -727,6 +782,13 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
                   'Re-enter after selecting an endpoint or starting a test.',
             ),
           ),
+          OutlinedButton(
+            onPressed: _saveCamera,
+            child: const Text('Save camera setup securely'),
+          ),
+          if (_saveFeedback.isNotEmpty) Text(_saveFeedback),
+          if (_savedCameraNames.isNotEmpty)
+            Text('Saved camera setups: ${_savedCameraNames.join(', ')}'),
           DropdownButtonFormField<String>(
             initialValue: _routeMode,
             decoration: const InputDecoration(labelText: 'Test network route'),
