@@ -265,7 +265,9 @@ void main() {
     await tester.tap(find.text('Check standard local ONVIF path'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Android blocked local HTTP for this build. Event capability remains unknown.'),
+      find.text(
+        'Android blocked local HTTP for this build. Event capability remains unknown.',
+      ),
       findsOneWidget,
     );
   });
@@ -470,6 +472,40 @@ void main() {
     expect(saved?['password'], 'synthetic-secret');
     expect(find.text('synthetic-secret'), findsNothing);
     expect(find.text('Saved camera setups: Imou Ranger 2'), findsOneWidget);
+  });
+
+  testWidgets('saved-camera test sends only camera ID and length', (
+    tester,
+  ) async {
+    Map<dynamic, dynamic>? request;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'listSavedCameras') {
+        return <Map<String, Object?>>[
+          {'cameraId': 'synthetic-id', 'name': 'Imou Ranger 2'},
+        ];
+      }
+      if (call.method == 'startSavedCameraTest') {
+        request = call.arguments as Map;
+        return 'QUEUED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Test saved Imou Ranger 2 for selected length'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.text('Test saved Imou Ranger 2 for selected length'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Test saved Imou Ranger 2 for selected length'));
+    await tester.pumpAndSettle();
+    expect(request, {'cameraId': 'synthetic-id', 'durationSeconds': 30});
+    expect(find.textContaining('Saved-camera test accepted.'), findsOneWidget);
   });
 
   testWidgets('missing password after endpoint selection does not start', (
@@ -856,7 +892,9 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.ensureVisible(find.text('Play metadata-verified test clip on phone'));
+    await tester.ensureVisible(
+      find.text('Play metadata-verified test clip on phone'),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Play metadata-verified test clip on phone'));
     await tester.pumpAndSettle();
@@ -880,12 +918,16 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.ensureVisible(find.text('Play metadata-verified test clip on phone'));
+    await tester.ensureVisible(
+      find.text('Play metadata-verified test clip on phone'),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Play metadata-verified test clip on phone'));
     await tester.pumpAndSettle();
     expect(
-      find.text('No metadata-verified test clip is available for the latest result.'),
+      find.text(
+        'No metadata-verified test clip is available for the latest result.',
+      ),
       findsOneWidget,
     );
   });

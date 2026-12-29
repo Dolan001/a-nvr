@@ -50,7 +50,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   String _eventProbeFeedback = '';
   String _standardOnvifFeedback = '';
   String _saveFeedback = '';
-  List<String> _savedCameraNames = [];
+  List<({String cameraId, String name})> _savedCameras = [];
   List<({String host, int port, String source})> _candidates = [];
   ({String host, int port, String source})? _selectedCandidate;
 
@@ -69,23 +69,38 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
 
   Future<void> _loadSavedCameras() async {
     try {
-      final rows = await _channel.invokeMethod<List<dynamic>>('listSavedCameras');
+      final rows = await _channel.invokeMethod<List<dynamic>>(
+        'listSavedCameras',
+      );
       if (!mounted) return;
-      setState(() => _savedCameraNames = (rows ?? [])
-          .whereType<Map>()
-          .map((row) => row['name'])
-          .whereType<String>()
-          .toList());
+      setState(
+        () => _savedCameras = (rows ?? [])
+            .whereType<Map>()
+            .where((row) => row['cameraId'] is String && row['name'] is String)
+            .map(
+              (row) => (
+                cameraId: row['cameraId'] as String,
+                name: row['name'] as String,
+              ),
+            )
+            .toList(),
+      );
     } on PlatformException {
-      if (mounted) setState(() => _saveFeedback = 'Saved camera list unavailable.');
+      if (mounted) {
+        setState(() => _saveFeedback = 'Saved camera list unavailable.');
+      }
     } on MissingPluginException {
-      if (mounted) setState(() => _saveFeedback = 'Saved camera list unavailable.');
+      if (mounted) {
+        setState(() => _saveFeedback = 'Saved camera list unavailable.');
+      }
     }
   }
 
   Future<void> _saveCamera() async {
     if (_username.text.trim().isEmpty || _password.text.isEmpty) {
-      setState(() => _saveFeedback = 'Enter the camera device login before saving.');
+      setState(
+        () => _saveFeedback = 'Enter the camera device login before saving.',
+      );
       return;
     }
     setState(() => _saveFeedback = 'Saving camera setup locally…');
@@ -100,16 +115,55 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
       });
       _password.clear();
       if (!mounted) return;
-      setState(() => _saveFeedback =
-          'Camera setup saved locally. Saved-camera recording is still being implemented.');
+      setState(
+        () => _saveFeedback =
+            'Camera setup saved locally. Saved-camera recording is still being implemented.',
+      );
       await _loadSavedCameras();
     } on PlatformException catch (error) {
       if (!mounted) return;
-      setState(() => _saveFeedback = error.code == 'INVALID_INPUT'
-          ? 'Check the camera name, private address, RTSP path and device login.'
-          : 'Camera setup could not be saved securely.');
+      setState(
+        () => _saveFeedback = error.code == 'INVALID_INPUT'
+            ? 'Check the camera name, private address, RTSP path and device login.'
+            : 'Camera setup could not be saved securely.',
+      );
     } on MissingPluginException {
-      if (mounted) setState(() => _saveFeedback = 'Camera setup is unavailable.');
+      if (mounted) {
+        setState(() => _saveFeedback = 'Camera setup is unavailable.');
+      }
+    }
+  }
+
+  Future<void> _startSavedCameraTest(String cameraId) async {
+    setState(() => _saveFeedback = 'Starting bounded saved-camera test…');
+    try {
+      final outcome = await _channel.invokeMethod<String>(
+        'startSavedCameraTest',
+        {'cameraId': cameraId, 'durationSeconds': _durationSeconds},
+      );
+      if (!mounted) return;
+      setState(
+        () => _saveFeedback = outcome == 'QUEUED'
+            ? 'Saved-camera test accepted. Refresh the native result after the selected length.'
+            : 'Saved-camera test was not accepted.',
+      );
+      await _refreshState();
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _saveFeedback = switch (error.code) {
+          'CREDENTIAL_UNAVAILABLE' =>
+            'Saved camera setup or device login is unavailable. Re-enter it on the phone.',
+          'BUSY' => 'Finish the active camera test first.',
+          'PERMISSION_DENIED' =>
+            'Notification permission is required before capture.',
+          _ => 'Saved-camera test could not start.',
+        },
+      );
+    } on MissingPluginException {
+      if (mounted) {
+        setState(() => _saveFeedback = 'Saved-camera test is unavailable.');
+      }
     }
   }
 
@@ -787,8 +841,15 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             child: const Text('Save camera setup securely'),
           ),
           if (_saveFeedback.isNotEmpty) Text(_saveFeedback),
-          if (_savedCameraNames.isNotEmpty)
-            Text('Saved camera setups: ${_savedCameraNames.join(', ')}'),
+          if (_savedCameras.isNotEmpty)
+            Text(
+              'Saved camera setups: ${_savedCameras.map((camera) => camera.name).join(', ')}',
+            ),
+          for (final camera in _savedCameras)
+            TextButton(
+              onPressed: () => _startSavedCameraTest(camera.cameraId),
+              child: Text('Test saved ${camera.name} for selected length'),
+            ),
           DropdownButtonFormField<String>(
             initialValue: _routeMode,
             decoration: const InputDecoration(labelText: 'Test network route'),
