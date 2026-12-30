@@ -115,6 +115,34 @@ class MainActivity : FlutterActivity() {
                             }
                         }, "a-nvr-camera-list").start()
                     }
+                    "startSavedCameraLive" -> {
+                        val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId")
+                            as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId)) {
+                            result.error("INVALID_INPUT", "Select a saved camera.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (ContinuousRecordingService.activeCameraId.get() != null ||
+                            PhaseZeroStatePolicy.isTransient(
+                                PhaseZeroRecordingService.reconciledState())) {
+                            result.error("RECORDER_ACTIVE",
+                                "Saved live view needs a verified separate stream while recording.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!PhaseZeroLiveActivity.pendingSavedCameraId.compareAndSet(null,
+                                cameraId)) {
+                            result.error("BUSY", "Live view is already opening.", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            startActivity(Intent(this, PhaseZeroLiveActivity::class.java))
+                            result.success("OPENED")
+                        } catch (_: RuntimeException) {
+                            PhaseZeroLiveActivity.pendingSavedCameraId.compareAndSet(cameraId,
+                                null)
+                            result.error("LIVE_UNAVAILABLE", "Live view could not open.", null)
+                        }
+                    }
                     "startSavedCameraTest" -> {
                         val args = call.arguments as? Map<*, *>
                         val cameraId = args?.get("cameraId") as? String ?: ""

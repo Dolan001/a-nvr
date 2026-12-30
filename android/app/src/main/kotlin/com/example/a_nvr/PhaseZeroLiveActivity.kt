@@ -19,6 +19,7 @@ import androidx.media3.ui.PlayerView
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Visible-only Phase 0 live RTSP probe. It never controls the recording service. */
 class PhaseZeroLiveActivity : Activity() {
@@ -28,6 +29,8 @@ class PhaseZeroLiveActivity : Activity() {
 
     companion object {
         val pending = AtomicReference<Request?>(null)
+        val pendingSavedCameraId = AtomicReference<String?>(null)
+        val savedFirstFrameRendered = AtomicBoolean(false)
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -44,9 +47,10 @@ class PhaseZeroLiveActivity : Activity() {
             val inset = (16 * resources.displayMetrics.density).toInt()
             setPadding(inset, inset, inset, inset)
         }
-        layout.addView(TextView(this).apply {
+        val header = TextView(this).apply {
             text = "A-NVR 60-second live view test"
-        })
+        }
+        layout.addView(header)
         status = TextView(this).apply { text = "Checking local Wi-Fi route…" }
         layout.addView(status)
         val view = PlayerView(this).apply { useController = false }
@@ -54,17 +58,52 @@ class PhaseZeroLiveActivity : Activity() {
         layout.addView(view, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             (300 * resources.displayMetrics.density).toInt()))
-        layout.addView(Button(this).apply {
+        val close = Button(this).apply {
             text = "Close live test"
             setOnClickListener { finish() }
-        })
+        }
+        layout.addView(close)
         setContentView(layout)
 
+        val savedCameraId = pendingSavedCameraId.getAndSet(null)
+        if (savedCameraId != null) {
+            savedFirstFrameRendered.set(false)
+            header.text = "A-NVR saved camera live view"
+            close.text = "Close live view"
+            status.text = "Loading saved camera…"
+            Thread({
+                val request = try {
+                    val camera = ANvrDatabase.get(applicationContext).cameras()
+                        .find(savedCameraId)
+                    if (camera == null || !camera.enabled ||
+                        camera.credentialRef != savedCameraId) null
+                    else {
+                        val secret = CameraCredentialStore(applicationContext)
+                            .load(savedCameraId)
+                        if (secret == null) null else try {
+                            Request(camera.host, camera.port, camera.path,
+                                camera.username, secret.toString(Charsets.UTF_8), false)
+                        } finally { secret.fill(0) }
+                    }
+                } catch (_: Exception) { null }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (request == null) status.text = "Saved camera or device login unavailable"
+                    else startLive(request, true)
+                }
+            }, "a-nvr-saved-live-load").start()
+            return
+        }
         val request = pending.getAndSet(null)
         if (request == null) {
             status.text = "Live test request unavailable"
             return
         }
+        startLive(request, false)
+    }
+
+    private fun startLive(request: Request, savedMode: Boolean) {
+        val view = playerView ?: return
         if (request.concurrentTest &&
             PhaseZeroRecordingService.reconciledState() != "RUNNING_UNVERIFIED") {
             status.text = "Capacity test requires an active bounded recording"
@@ -81,7 +120,7 @@ class PhaseZeroLiveActivity : Activity() {
                 } == true
         }
         if (network == null) {
-            status.text = "No same-network Wi-Fi route for live test"
+            status.text = "No same-network Wi-Fi route for live view"
             return
         }
 
@@ -96,8 +135,10 @@ class PhaseZeroLiveActivity : Activity() {
             media.addListener(object : Player.Listener {
                 override fun onRenderedFirstFrame() {
                     firstFrame = true
+                    if (savedMode) savedFirstFrameRendered.set(true)
                     status.text = if (request.concurrentTest)
                         "Live frame rendered during recording. Verify the recorder result after this test."
+                    else if (savedMode) "Live frame rendered from saved camera"
                     else "Live frame rendered. Confirm this is the selected camera."
                 }
 
@@ -121,7 +162,7 @@ class PhaseZeroLiveActivity : Activity() {
                     releasePreview()
                 }
             }, 20_000)
-            handler.postDelayed({
+            if (!savedMode) handler.postDelayed({
                 if (player != null) {
                     status.text = "60-second live test ended"
                     releasePreview()

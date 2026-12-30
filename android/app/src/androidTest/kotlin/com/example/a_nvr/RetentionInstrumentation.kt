@@ -2,6 +2,7 @@ package com.example.a_nvr
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.content.Intent
 import android.os.Bundle
 import androidx.room.Room
 import java.io.File
@@ -12,11 +13,13 @@ import java.util.UUID
 class RetentionInstrumentation : Instrumentation() {
     private var verifySavedImouPolicy = false
     private var verifyImouReconnectGap = false
+    private var verifySavedImouLive = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         verifySavedImouPolicy = arguments?.getString("verifySavedImouPolicy") == "true"
         verifyImouReconnectGap = arguments?.getString("verifyImouReconnectGap") == "true"
+        verifySavedImouLive = arguments?.getString("verifySavedImouLive") == "true"
         start()
     }
 
@@ -42,8 +45,37 @@ class RetentionInstrumentation : Instrumentation() {
         } catch (_: Throwable) { false } else true
         if (verifyImouReconnectGap) result.putString("reconnectGap",
             if (gapPassed) "PASS" else "FAIL")
-        finish(if (passed && policyPassed && gapPassed) Activity.RESULT_OK else
+        val livePassed = if (verifySavedImouLive) try {
+            checkSavedImouLive()
+            true
+        } catch (_: Throwable) { false } else true
+        if (verifySavedImouLive) result.putString("savedLive",
+            if (livePassed) "PASS" else "FAIL")
+        finish(if (passed && policyPassed && gapPassed && livePassed) Activity.RESULT_OK else
             Activity.RESULT_CANCELED, result)
+    }
+
+    private fun checkSavedImouLive() {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val database = ANvrDatabase.get(targetContext)
+        val matches = database.cameras().list().filter { it.name == "Imou Ranger 2" }
+        check(matches.size == 1)
+        val cameraId = matches.single().id
+        PhaseZeroLiveActivity.savedFirstFrameRendered.set(false)
+        check(PhaseZeroLiveActivity.pendingSavedCameraId.compareAndSet(null, cameraId))
+        var liveActivity: Activity? = null
+        try {
+            liveActivity = startActivitySync(Intent(targetContext,
+                PhaseZeroLiveActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            repeat(100) {
+                if (PhaseZeroLiveActivity.savedFirstFrameRendered.get()) return
+                Thread.sleep(250)
+            }
+            check(false) { "No saved-camera live frame" }
+        } finally {
+            PhaseZeroLiveActivity.pendingSavedCameraId.compareAndSet(cameraId, null)
+            liveActivity?.let { activity -> runOnMainSync { activity.finish() } }
+        }
     }
 
     private fun checkImouReconnectGap() {

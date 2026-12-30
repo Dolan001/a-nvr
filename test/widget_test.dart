@@ -534,6 +534,7 @@ void main() {
     Map<dynamic, dynamic>? started;
     Map<dynamic, dynamic>? stopped;
     Map<dynamic, dynamic>? played;
+    Map<dynamic, dynamic>? live;
     var state = 'IDLE';
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'getPhaseZeroState') return 'IDLE';
@@ -558,6 +559,10 @@ void main() {
         state = 'WRITING_UNVERIFIED';
         return 'START_ACCEPTED';
       }
+      if (call.method == 'startSavedCameraLive') {
+        live = call.arguments as Map;
+        return 'OPENED';
+      }
       if (call.method == 'stopContinuousRecording') {
         stopped = call.arguments as Map;
         state = 'STOPPED';
@@ -571,6 +576,19 @@ void main() {
     });
     await tester.pumpWidget(const ANvrApp());
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Live Imou Ranger 2'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await Scrollable.ensureVisible(
+      tester.element(find.text('Live Imou Ranger 2')),
+      alignment: 0.5,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Live Imou Ranger 2'));
+    await tester.pumpAndSettle();
+    expect(live, {'cameraId': cameraId});
     await tester.scrollUntilVisible(
       find.text('Start Imou Ranger 2 continuous test'),
       180,

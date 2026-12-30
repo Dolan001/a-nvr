@@ -246,7 +246,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
       if (!mounted) return;
       setState(
         () => _continuousFeedback[cameraId] = outcome == 'START_ACCEPTED'
-            ? 'Start accepted. Refresh this camera’s state after the first 30-second segment.'
+            ? 'Start accepted. Refresh this camera’s state after its first completed segment.'
             : 'Start was not accepted.',
       );
       await _refreshContinuousStatus(cameraId);
@@ -350,7 +350,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
       if (!mounted) return;
       setState(
         () => _saveFeedback =
-            'Camera setup saved locally. Saved-camera recording is still being implemented.',
+            'Camera setup saved locally. You can test live view or start recording below.',
       );
       await _loadSavedCameras();
     } on PlatformException catch (error) {
@@ -394,6 +394,38 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
     } on MissingPluginException {
       if (mounted) {
         setState(() => _saveFeedback = 'Saved-camera test is unavailable.');
+      }
+    }
+  }
+
+  Future<void> _startSavedCameraLive(String cameraId) async {
+    setState(
+      () => _continuousFeedback[cameraId] = 'Opening saved camera live view…',
+    );
+    try {
+      await _channel
+          .invokeMethod<String>('startSavedCameraLive', {'cameraId': cameraId})
+          .timeout(const Duration(seconds: 8));
+      if (mounted) {
+        setState(
+          () => _continuousFeedback[cameraId] =
+              'Saved camera live view opened on this phone.',
+        );
+      }
+    } on PlatformException catch (error) {
+      if (mounted) {
+        setState(
+          () => _continuousFeedback[cameraId] = error.code == 'RECORDER_ACTIVE'
+              ? 'Saved main-stream preview is paused while recording. Use the verified substream capacity test.'
+              : 'Saved camera live view could not open.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _continuousFeedback[cameraId] =
+              'Saved camera live view is unavailable.',
+        );
       }
     }
   }
@@ -1112,6 +1144,10 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               'Experimental continuous test: one RTSP session with '
               'keyframe-aligned segments, saved camera storage settings and '
               'explicit outage gaps. Long-run reliability needs device verification.',
+            ),
+            OutlinedButton(
+              onPressed: () => _startSavedCameraLive(camera.cameraId),
+              child: Text('Live ${camera.name}'),
             ),
             OutlinedButton(
               onPressed: () => _startContinuous(camera.cameraId),
