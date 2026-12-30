@@ -11,10 +11,12 @@ import java.util.UUID
 /** Device-only synthetic retention checks. Uses a private scratch root and in-memory Room. */
 class RetentionInstrumentation : Instrumentation() {
     private var verifySavedImouPolicy = false
+    private var verifyImouReconnectGap = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         verifySavedImouPolicy = arguments?.getString("verifySavedImouPolicy") == "true"
+        verifyImouReconnectGap = arguments?.getString("verifyImouReconnectGap") == "true"
         start()
     }
 
@@ -34,8 +36,22 @@ class RetentionInstrumentation : Instrumentation() {
         } catch (_: Throwable) { false } else true
         if (verifySavedImouPolicy) result.putString("savedPolicy",
             if (policyPassed) "PASS" else "FAIL")
-        finish(if (passed && policyPassed) Activity.RESULT_OK else
+        val gapPassed = if (verifyImouReconnectGap) try {
+            checkImouReconnectGap()
+            true
+        } catch (_: Throwable) { false } else true
+        if (verifyImouReconnectGap) result.putString("reconnectGap",
+            if (gapPassed) "PASS" else "FAIL")
+        finish(if (passed && policyPassed && gapPassed) Activity.RESULT_OK else
             Activity.RESULT_CANCELED, result)
+    }
+
+    private fun checkImouReconnectGap() {
+        val database = ANvrDatabase.get(targetContext)
+        val matches = database.cameras().list().filter { it.name == "Imou Ranger 2" }
+        check(matches.size == 1)
+        check(database.recorder().gapsPage(matches.single().id, null, null, 100)
+            .any { it.reason == "RECONNECT" && it.endUtc != null })
     }
 
     private fun checkSavedImouPolicy() {
@@ -60,9 +76,18 @@ class RetentionInstrumentation : Instrumentation() {
             val pinned = addSyntheticSegment(root, dao, cameraId, 2, true)
             val leased = addSyntheticSegment(root, dao, cameraId, 3, false)
             val newest = addSyntheticSegment(root, dao, cameraId, 4, false)
-            dao.insertGap(RecordingGapEntity(UUID.randomUUID().toString(),
-                cameraId, "synthetic-session", 10, 20, "RECONNECT", "RECEIPT_TIME"))
+            val firstGap = RecordingGapEntity(UUID.randomUUID().toString(),
+                cameraId, "synthetic-session", 10, 20, "RECONNECT", "RECEIPT_TIME")
+            val secondGap = RecordingGapEntity(UUID.randomUUID().toString(),
+                cameraId, "synthetic-session", 30, 40, "SOURCE_DISCONTINUITY",
+                "SOURCE_DTS")
+            dao.insertGap(firstGap)
+            dao.insertGap(secondGap)
             check(dao.reconnectGapCount(cameraId, "synthetic-session") == 1)
+            check(dao.gapsPage(cameraId, null, null, 1).single().id == secondGap.id)
+            check(dao.gapsPage(cameraId, secondGap.startUtc, secondGap.id,
+                1).single().id == firstGap.id)
+            check(dao.gapsPage(UUID.randomUUID().toString(), null, null, 1).isEmpty())
             val firstPage = dao.readySegmentsPage(cameraId, null, null, 2)
             check(firstPage.map { it.id } == listOf(newest.id, leased.id))
             val secondPage = dao.readySegmentsPage(cameraId,

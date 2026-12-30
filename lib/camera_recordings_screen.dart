@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'camera_gaps_screen.dart';
+
 /// A camera-scoped, keyset-paged view of verified native recordings.
 class CameraRecordingsScreen extends StatefulWidget {
   const CameraRecordingsScreen({
@@ -199,6 +201,17 @@ class _CameraRecordingsScreenState extends State<CameraRecordingsScreen> {
         TextButton(
           onPressed: _loading ? null : () => _loadPage(restart: true),
           child: const Text('Refresh recordings'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => CameraGapsScreen(
+                cameraId: widget.cameraId,
+                cameraName: widget.cameraName,
+              ),
+            ),
+          ),
+          child: const Text('Coverage gaps'),
         ),
         if (_message.isNotEmpty) Text(_message),
         Expanded(

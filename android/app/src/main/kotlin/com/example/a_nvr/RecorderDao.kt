@@ -149,6 +149,13 @@ internal interface RecorderDao {
         "AND sessionId = :sessionId AND reason = 'RECONNECT'")
     fun reconnectGapCount(cameraId: String, sessionId: String): Int
 
+    @Query("SELECT * FROM recording_gap WHERE cameraId = :cameraId AND " +
+        "(:beforeStartUtc IS NULL OR startUtc < :beforeStartUtc OR " +
+        "(startUtc = :beforeStartUtc AND id < :beforeId)) " +
+        "ORDER BY startUtc DESC, id DESC LIMIT :limit")
+    fun gapsPage(cameraId: String, beforeStartUtc: Long?, beforeId: String?,
+        limit: Int): List<RecordingGapEntity>
+
     @Query("SELECT * FROM recording_gap WHERE cameraId = :cameraId AND sessionId = :sessionId " +
         "AND endUtc IS NULL ORDER BY startUtc DESC LIMIT 1")
     fun openGap(cameraId: String, sessionId: String): RecordingGapEntity?

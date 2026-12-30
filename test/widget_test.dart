@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:a_nvr/main.dart';
 import 'package:a_nvr/camera_recordings_screen.dart';
 import 'package:a_nvr/camera_recording_settings_screen.dart';
+import 'package:a_nvr/camera_gaps_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -769,6 +770,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(deleted, {'cameraId': cameraId, 'segmentId': segmentId});
     expect(find.byType(ListTile), findsNothing);
+  });
+
+  testWidgets('coverage gaps page stays scoped to its camera', (tester) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    const gapId = '123e4567-e89b-12d3-a456-426614174002';
+    Map<dynamic, dynamic>? listed;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'listCameraGaps') {
+        listed = call.arguments as Map;
+        return <Map<String, Object?>>[
+          {
+            'gapId': gapId,
+            'startUtc': 1800000000000,
+            'endUtc': 1800000060000,
+            'reason': 'RECONNECT',
+            'certainty': 'RECEIPT_TIME',
+          },
+        ];
+      }
+      return null;
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CameraGapsScreen(cameraId: cameraId, cameraName: 'Imou Ranger 2'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(listed, {'cameraId': cameraId, 'limit': 50});
+    expect(find.textContaining('60 s'), findsOneWidget);
+    expect(
+      find.textContaining('Camera connection interrupted'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('no verified recording coverage'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('recording policy saves selected camera and segment target', (

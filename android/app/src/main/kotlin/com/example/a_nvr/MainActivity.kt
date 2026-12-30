@@ -367,6 +367,45 @@ class MainActivity : FlutterActivity() {
                             }
                         }, "a-nvr-camera-segment-page").start()
                     }
+                    "listCameraGaps" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val limit = (args?.get("limit") as? Number)?.toInt() ?: 50
+                        val beforeStartUtc = (args?.get("beforeStartUtc") as? Number)?.toLong()
+                        val beforeId = args?.get("beforeId") as? String
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            limit !in 1..100 || (beforeStartUtc == null) != (beforeId == null) ||
+                            (beforeId != null && !CameraSecretEnvelope.isValidCameraId(beforeId))) {
+                            result.error("INVALID_INPUT", "Select one camera and a valid page cursor.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val rows = try {
+                                ANvrDatabase.get(applicationContext).recorder()
+                                    .gapsPage(cameraId, beforeStartUtc, beforeId, limit)
+                                    .map { row -> mapOf(
+                                        "gapId" to row.id,
+                                        "startUtc" to row.startUtc,
+                                        "endUtc" to row.endUtc,
+                                        "reason" to when (row.reason) {
+                                            "CONNECTING", "RECONNECT", "SOURCE_DISCONTINUITY",
+                                            "PROCESS_INTERRUPTED", "STOPPED_DURING_OUTAGE" ->
+                                                row.reason
+                                            else -> "OTHER"
+                                        },
+                                        "certainty" to when (row.certainty) {
+                                            "RECEIPT_TIME", "SOURCE_DTS", "UNCERTAIN" ->
+                                                row.certainty
+                                            else -> "UNCERTAIN"
+                                        }) }
+                            } catch (_: Exception) { null }
+                            runOnUiThread {
+                                if (rows == null) result.error("STORAGE_ERROR",
+                                    "Coverage gaps are unavailable.", null)
+                                else result.success(rows)
+                            }
+                        }, "a-nvr-camera-gap-page").start()
+                    }
                     "setContinuousSegmentPinned" -> {
                         val args = call.arguments as? Map<*, *>
                         val cameraId = args?.get("cameraId") as? String ?: ""
