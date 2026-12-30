@@ -4,6 +4,7 @@ import 'package:a_nvr/main.dart';
 import 'package:a_nvr/camera_recordings_screen.dart';
 import 'package:a_nvr/camera_recording_settings_screen.dart';
 import 'package:a_nvr/camera_gaps_screen.dart';
+import 'package:a_nvr/camera_setup_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -825,6 +826,43 @@ void main() {
       find.textContaining('no verified recording coverage'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('camera setup keeps immutable ID through rename and disable', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    Map<dynamic, dynamic>? saved;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'updateSavedCamera') {
+        saved = call.arguments as Map;
+        return 'UPDATED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CameraSetupScreen(
+          cameraId: cameraId,
+          cameraName: 'Imou Ranger 2',
+          enabled: true,
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'Front camera');
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save camera setup'));
+    await tester.pumpAndSettle();
+    expect(find.text('Disable saved camera?'), findsOneWidget);
+    expect(saved, isNull);
+    await tester.tap(find.text('Disable camera'));
+    await tester.pumpAndSettle();
+    expect(saved, {
+      'cameraId': cameraId,
+      'name': 'Front camera',
+      'enabled': false,
+    });
   });
 
   testWidgets('recording policy saves selected camera and segment target', (

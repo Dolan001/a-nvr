@@ -23,14 +23,18 @@ public final class CameraInputPolicy {
 
     public static boolean savedCamera(String name, String host, int port,
             String path, String username, String password) {
-        if (name == null || name.trim().isEmpty() || name.length() > 64 ||
-                containsControlOrWhitespace(name, false)) return false;
+        if (!validName(name)) return false;
         if (!privateIpv4(host) || port < 1 || port > 65535 || path == null ||
                 !path.startsWith("/") || path.length() > 256 || path.contains("://") ||
                 path.contains("#") || containsControlOrWhitespace(path, true)) return false;
         return username != null && !username.trim().isEmpty() && username.length() <= 64 &&
             !containsControlOrWhitespace(username, false) &&
             password != null && !password.isEmpty() && password.length() <= 128;
+    }
+
+    public static boolean validName(String name) {
+        return name != null && !name.trim().isEmpty() && name.length() <= 64 &&
+            !containsControlOrWhitespace(name, false);
     }
 
     private static boolean containsControlOrWhitespace(String value, boolean whitespace) {

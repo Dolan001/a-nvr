@@ -13,6 +13,11 @@ internal interface CameraDao {
     @Query("SELECT * FROM camera ORDER BY createdUtc ASC, id ASC")
     fun list(): List<CameraEntity>
 
+    @Query("UPDATE camera SET name = :name, enabled = :enabled, updatedUtc = :now " +
+        "WHERE id = :cameraId")
+    fun updateNameAndEnabled(cameraId: String, name: String, enabled: Boolean,
+        now: Long): Int
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     fun insert(camera: CameraEntity)
 }

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'camera_recordings_screen.dart';
 import 'camera_recording_settings_screen.dart';
+import 'camera_setup_screen.dart';
 
 void main() => runApp(const ANvrApp());
 
@@ -55,7 +56,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   String _eventProbeFeedback = '';
   String _standardOnvifFeedback = '';
   String _saveFeedback = '';
-  List<({String cameraId, String name})> _savedCameras = [];
+  List<({String cameraId, String name, bool enabled})> _savedCameras = [];
   final Map<String, String> _continuousStates = {};
   final Map<String, int> _readySegmentCounts = {};
   final Map<String, int> _contiguousRotationCounts = {};
@@ -95,6 +96,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               (row) => (
                 cameraId: row['cameraId'] as String,
                 name: row['name'] as String,
+                enabled: row['enabled'] is bool ? row['enabled'] as bool : true,
               ),
             )
             .toList(),
@@ -1118,11 +1120,13 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
           if (_saveFeedback.isNotEmpty) Text(_saveFeedback),
           if (_savedCameras.isNotEmpty)
             Text(
-              'Saved camera setups: ${_savedCameras.map((camera) => camera.name).join(', ')}',
+              "Saved camera setups: ${_savedCameras.map((camera) => camera.enabled ? camera.name : "${camera.name} (disabled)").join(", ")}",
             ),
           for (final camera in _savedCameras)
             TextButton(
-              onPressed: () => _startSavedCameraTest(camera.cameraId),
+              onPressed: camera.enabled
+                  ? () => _startSavedCameraTest(camera.cameraId)
+                  : null,
               child: Text('Test saved ${camera.name} for selected length'),
             ),
           for (final camera in _savedCameras) ...[
@@ -1146,11 +1150,15 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               'explicit outage gaps. Long-run reliability needs device verification.',
             ),
             OutlinedButton(
-              onPressed: () => _startSavedCameraLive(camera.cameraId),
+              onPressed: camera.enabled
+                  ? () => _startSavedCameraLive(camera.cameraId)
+                  : null,
               child: Text('Live ${camera.name}'),
             ),
             OutlinedButton(
-              onPressed: () => _startContinuous(camera.cameraId),
+              onPressed: camera.enabled
+                  ? () => _startContinuous(camera.cameraId)
+                  : null,
               child: Text('Start ${camera.name} continuous test'),
             ),
             OutlinedButton(
@@ -1165,6 +1173,21 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             TextButton(
               onPressed: () => _playNewestContinuous(camera.cameraId),
               child: Text('Play newest verified ${camera.name} segment'),
+            ),
+            TextButton(
+              onPressed: () async {
+                final changed = await Navigator.of(context).push<bool>(
+                  MaterialPageRoute<bool>(
+                    builder: (_) => CameraSetupScreen(
+                      cameraId: camera.cameraId,
+                      cameraName: camera.name,
+                      enabled: camera.enabled,
+                    ),
+                  ),
+                );
+                if (changed == true) _loadSavedCameras();
+              },
+              child: Text('${camera.name} setup'),
             ),
             TextButton(
               onPressed: () => Navigator.of(context).push(

@@ -15,5 +15,9 @@ public final class CameraInputPolicyTest {
         if (CameraInputPolicy.savedCamera("Imou", "192.168.0.25", 554,
                 "/cam/realmonitor", "device", ""))
             throw new AssertionError("Missing password accepted");
+        if (!CameraInputPolicy.validName("Renamed camera") ||
+            CameraInputPolicy.validName(" ") ||
+            CameraInputPolicy.validName("Bad\nname"))
+            throw new AssertionError("Camera rename validation failed");
     }
 }

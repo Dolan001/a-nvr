@@ -104,6 +104,8 @@ class RetentionInstrumentation : Instrumentation() {
         try {
             val dao = database.recorder()
             val cameraId = UUID.randomUUID().toString()
+            database.cameras().insert(CameraEntity(cameraId, "Fixture", "", 0, "",
+                "", null, "MAIN", false, 1, 1, true))
             val oldest = addSyntheticSegment(root, dao, cameraId, 1, false)
             val pinned = addSyntheticSegment(root, dao, cameraId, 2, true)
             val leased = addSyntheticSegment(root, dao, cameraId, 3, false)
@@ -120,6 +122,12 @@ class RetentionInstrumentation : Instrumentation() {
             check(dao.gapsPage(cameraId, secondGap.startUtc, secondGap.id,
                 1).single().id == firstGap.id)
             check(dao.gapsPage(UUID.randomUUID().toString(), null, null, 1).isEmpty())
+            check(database.cameras().updateNameAndEnabled(cameraId,
+                "Renamed fixture", false, 2) == 1)
+            check(database.cameras().find(cameraId)?.name == "Renamed fixture")
+            check(database.cameras().find(cameraId)?.enabled == false)
+            check(database.cameras().find(cameraId)?.id == cameraId)
+            check(dao.readySegmentsPage(cameraId, null, null, 10).isNotEmpty())
             val firstPage = dao.readySegmentsPage(cameraId, null, null, 2)
             check(firstPage.map { it.id } == listOf(newest.id, leased.id))
             val secondPage = dao.readySegmentsPage(cameraId,

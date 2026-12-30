@@ -35,6 +35,8 @@ internal class ContinuousRecordingService : Service() {
         private const val CHANNEL = "continuous_recording"
         private const val NOTIFICATION_ID = 1002
         val activeCameraId = AtomicReference<String?>(null)
+        val cameraSetupUpdatePending = AtomicBoolean(false)
+        val cameraSetupLock = Any()
     }
 
     private val stopRequested = AtomicBoolean(false)
@@ -51,6 +53,10 @@ internal class ContinuousRecordingService : Service() {
         }
         val cameraId = intent?.getStringExtra(CAMERA_ID) ?: ""
         if (intent?.action != START || !CameraSecretEnvelope.isValidCameraId(cameraId)) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (cameraSetupUpdatePending.get()) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -93,7 +99,9 @@ internal class ContinuousRecordingService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "A-NVR:continuous")
             .apply { setReferenceCounted(false) }
         try {
-            val camera = database.cameras().find(cameraId)
+            val camera = synchronized(cameraSetupLock) {
+                database.cameras().find(cameraId)
+            }
                 ?: throw RecorderFailure("CAMERA_NOT_FOUND")
             if (!camera.enabled || camera.credentialRef != cameraId)
                 throw RecorderFailure("CAMERA_UNAVAILABLE")

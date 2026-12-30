@@ -104,7 +104,8 @@ class MainActivity : FlutterActivity() {
                         Thread({
                             val cameras = try {
                                 ANvrDatabase.get(applicationContext).cameras().list().map {
-                                    mapOf("cameraId" to it.id, "name" to it.name)
+                                    mapOf("cameraId" to it.id, "name" to it.name,
+                                        "enabled" to it.enabled)
                                 }
                             } catch (_: Exception) { null }
                             runOnUiThread {
@@ -114,6 +115,45 @@ class MainActivity : FlutterActivity() {
                                 else result.success(cameras)
                             }
                         }, "a-nvr-camera-list").start()
+                    }
+                    "updateSavedCamera" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val name = (args?.get("name") as? String)?.trim() ?: ""
+                        val enabled = args?.get("enabled") as? Boolean
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            !CameraInputPolicy.validName(name) || enabled == null) {
+                            result.error("INVALID_INPUT", "Enter a valid camera name.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!ContinuousRecordingService.cameraSetupUpdatePending
+                                .compareAndSet(false, true)) {
+                            result.error("BUSY", "A camera setup change is active.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (ContinuousRecordingService.activeCameraId.get() != null ||
+                            PhaseZeroStatePolicy.isTransient(
+                                PhaseZeroRecordingService.reconciledState())) {
+                            ContinuousRecordingService.cameraSetupUpdatePending.set(false)
+                            result.error("BUSY", "Stop the camera test or recorder first.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val updated = try {
+                                synchronized(ContinuousRecordingService.cameraSetupLock) {
+                                    if (ContinuousRecordingService.activeCameraId.get() != null)
+                                        false
+                                    else ANvrDatabase.get(applicationContext).cameras()
+                                        .updateNameAndEnabled(cameraId, name, enabled,
+                                            System.currentTimeMillis()) == 1
+                                }
+                            } catch (_: Exception) { false }
+                            runOnUiThread {
+                                ContinuousRecordingService.cameraSetupUpdatePending.set(false)
+                                if (updated) result.success("UPDATED")
+                                else result.error("NOT_FOUND", "Camera setup is unavailable.", null)
+                            }
+                        }, "a-nvr-camera-metadata-update").start()
                     }
                     "startSavedCameraLive" -> {
                         val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId")
