@@ -94,6 +94,87 @@ class _CameraRecordingsScreenState extends State<CameraRecordingsScreen> {
     }
   }
 
+  Future<void> _setPinned(_RecordingRow row) async {
+    if (row.pinned) {
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Unpin recording?'),
+          content: const Text(
+            'This recording may become eligible for rolling cleanup when recording resumes.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Unpin'),
+            ),
+          ],
+        ),
+      );
+      if (approved != true || !mounted) return;
+    }
+    try {
+      await _channel
+          .invokeMethod<String>('setContinuousSegmentPinned', {
+            'cameraId': widget.cameraId,
+            'segmentId': row.id,
+            'pinned': !row.pinned,
+          })
+          .timeout(const Duration(seconds: 8));
+      if (!mounted) return;
+      setState(() => row.pinned = !row.pinned);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Recording protection could not be changed.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _delete(_RecordingRow row) async {
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete recording?'),
+        content: const Text(
+          'This permanently removes the selected recording from this phone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete recording'),
+          ),
+        ],
+      ),
+    );
+    if (approved != true || !mounted) return;
+    try {
+      await _channel
+          .invokeMethod<String>('deleteContinuousSegment', {
+            'cameraId': widget.cameraId,
+            'segmentId': row.id,
+          })
+          .timeout(const Duration(seconds: 8));
+      if (!mounted) return;
+      setState(() => _rows.remove(row));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Recording could not be deleted.')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text('${widget.cameraName} recordings')),
@@ -137,9 +218,29 @@ class _CameraRecordingsScreenState extends State<CameraRecordingsScreen> {
                         '${time.second.toString().padLeft(2, '0')}',
                       ),
                       subtitle: Text(
-                        '$seconds s · ${row.byteSize ~/ 1024} KiB · ${row.state}',
+                        '$seconds s · ${row.byteSize ~/ 1024} KiB · ${row.state}'
+                        '${row.pinned ? ' · Pinned' : ''}',
                       ),
-                      trailing: const Icon(Icons.play_arrow),
+                      trailing: PopupMenuButton<String>(
+                        tooltip: 'Recording actions',
+                        onSelected: (action) {
+                          if (action == 'pin') _setPinned(row);
+                          if (action == 'delete') _delete(row);
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'pin',
+                            child: Text(
+                              row.pinned ? 'Unpin recording' : 'Pin recording',
+                            ),
+                          ),
+                          if (!row.pinned)
+                            const PopupMenuItem(
+                              value: 'delete',
+                              child: Text('Delete recording'),
+                            ),
+                        ],
+                      ),
                       onTap: () => _play(row.id),
                     );
                   },
@@ -151,12 +252,13 @@ class _CameraRecordingsScreenState extends State<CameraRecordingsScreen> {
 }
 
 class _RecordingRow {
-  const _RecordingRow(
+  _RecordingRow(
     this.id,
     this.startUtc,
     this.durationMs,
     this.byteSize,
     this.state,
+    this.pinned,
   );
 
   final String id;
@@ -164,6 +266,7 @@ class _RecordingRow {
   final int durationMs;
   final int byteSize;
   final String state;
+  bool pinned;
 
   static _RecordingRow? fromMap(Map<dynamic, dynamic> value) {
     final id = value['segmentId'];
@@ -171,6 +274,7 @@ class _RecordingRow {
     final duration = value['durationMs'];
     final bytes = value['byteSize'];
     final state = value['state'];
+    final pinned = value['pinned'];
     if (id is! String ||
         !_CameraRecordingsScreenState._uuid.hasMatch(id) ||
         start is! int ||
@@ -179,9 +283,10 @@ class _RecordingRow {
         duration <= 0 ||
         bytes is! int ||
         bytes <= 0 ||
-        (state != 'READY' && state != 'RECOVERED')) {
+        (state != 'READY' && state != 'RECOVERED') ||
+        pinned is! bool) {
       return null;
     }
-    return _RecordingRow(id, start, duration, bytes, state as String);
+    return _RecordingRow(id, start, duration, bytes, state as String, pinned);
   }
 }

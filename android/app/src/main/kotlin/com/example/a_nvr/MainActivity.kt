@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.StatFs
 import android.view.WindowManager
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -218,6 +219,8 @@ class MainActivity : FlutterActivity() {
                                         dao.contiguousBoundaries(cameraId, it) } ?: 0),
                                     "sourceDiscontinuities" to (latestSessionId?.let {
                                         dao.discontinuousBoundaries(cameraId, it) } ?: 0),
+                                    "reconnectGaps" to (latestSessionId?.let {
+                                        dao.reconnectGapCount(cameraId, it) } ?: 0),
                                     "largestBoundaryDeltaUs" to (latestSessionId?.let {
                                         dao.largestBoundaryDeltaUs(cameraId, it) } ?: 0L))
                             } catch (_: Exception) { null }
@@ -227,6 +230,84 @@ class MainActivity : FlutterActivity() {
                                 else result.success(status)
                             }
                         }, "a-nvr-recorder-status").start()
+                    }
+                    "getRecordingPolicy" -> {
+                        val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId)) {
+                            result.error("INVALID_INPUT", "Select a saved camera.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val policy = try {
+                                val database = ANvrDatabase.get(applicationContext)
+                                if (database.cameras().find(cameraId) == null) null
+                                else {
+                                    val dao = database.recorder()
+                                    val saved = dao.policy(cameraId)
+                                    val volume = StatFs(filesDir.absolutePath)
+                                    val reserve = RecorderPolicyRules.defaultReserveBytes(
+                                        volume.totalBytes)
+                                    val quota = RecorderPolicyRules.defaultQuotaBytes(
+                                        volume.availableBytes, reserve)
+                                    mapOf("segmentSeconds" to (saved?.segmentSeconds ?: 60),
+                                        "quotaBytes" to (saved?.quotaBytes ?: quota),
+                                        "retentionDays" to saved?.retentionDays,
+                                        "reserveBytes" to (saved?.reserveBytes ?: reserve),
+                                        "recommendedReserveBytes" to reserve,
+                                        "availableBytes" to volume.availableBytes,
+                                        "ownedBytes" to dao.ownedBytes(cameraId),
+                                        "configured" to (saved != null))
+                                }
+                            } catch (_: Exception) { null }
+                            runOnUiThread {
+                                if (policy == null) result.error("POLICY_UNAVAILABLE",
+                                    "Recording policy is unavailable.", null)
+                                else result.success(policy)
+                            }
+                        }, "a-nvr-recording-policy-read").start()
+                    }
+                    "setRecordingPolicy" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val seconds = (args?.get("segmentSeconds") as? Number)?.toInt() ?: -1
+                        val quotaBytes = (args?.get("quotaBytes") as? Number)?.toLong() ?: -1L
+                        val ageValue = args?.get("retentionDays")
+                        val retentionDays = if (ageValue == null || ageValue == 0) null
+                            else (ageValue as? Number)?.toInt() ?: -1
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            ContinuousRecordingService.activeCameraId.get() != null ||
+                            PhaseZeroStatePolicy.isTransient(
+                                PhaseZeroRecordingService.reconciledState())) {
+                            result.error("BUSY", "Stop recording before changing policy.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val saved = try {
+                                val database = ANvrDatabase.get(applicationContext)
+                                if (database.cameras().find(cameraId) == null) false
+                                else {
+                                    val volume = StatFs(filesDir.absolutePath)
+                                    val reserve = RecorderPolicyRules.defaultReserveBytes(
+                                        volume.totalBytes)
+                                    if (!RecorderPolicyRules.valid(seconds, quotaBytes,
+                                            reserve, retentionDays) ||
+                                        volume.availableBytes < reserve ||
+                                        ContinuousRecordingService.activeCameraId.get() != null)
+                                        false
+                                    else {
+                                        database.recorder().savePolicy(RecorderPolicyEntity(
+                                            cameraId, seconds, quotaBytes, reserve, retentionDays,
+                                            System.currentTimeMillis()))
+                                        true
+                                    }
+                                }
+                            } catch (_: Exception) { false }
+                            runOnUiThread {
+                                if (saved) result.success("SAVED")
+                                else result.error("POLICY_INVALID",
+                                    "Recording policy could not be saved.", null)
+                            }
+                        }, "a-nvr-recording-policy-write").start()
                     }
                     "playNewestContinuousSegment" -> {
                         val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId") as? String ?: ""
@@ -276,6 +357,7 @@ class MainActivity : FlutterActivity() {
                                         "durationMs" to row.durationMs,
                                         "byteSize" to row.byteSize,
                                         "state" to row.state,
+                                        "pinned" to row.pinned,
                                         "origin" to row.origin) }
                             } catch (_: Exception) { null }
                             runOnUiThread {
@@ -284,6 +366,57 @@ class MainActivity : FlutterActivity() {
                                 else result.success(rows)
                             }
                         }, "a-nvr-camera-segment-page").start()
+                    }
+                    "setContinuousSegmentPinned" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val segmentId = args?.get("segmentId") as? String ?: ""
+                        val pinned = args?.get("pinned") as? Boolean
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            !CameraSecretEnvelope.isValidCameraId(segmentId) || pinned == null) {
+                            result.error("INVALID_INPUT", "Select one camera recording.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val updated = try {
+                                ANvrDatabase.get(applicationContext).recorder()
+                                    .setPinned(cameraId, segmentId, pinned) == 1
+                            } catch (_: Exception) { false }
+                            runOnUiThread {
+                                if (updated) result.success("UPDATED")
+                                else result.error("NOT_FOUND", "Recording is unavailable for this camera.", null)
+                            }
+                        }, "a-nvr-camera-segment-pin").start()
+                    }
+                    "deleteContinuousSegment" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val segmentId = args?.get("segmentId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            !CameraSecretEnvelope.isValidCameraId(segmentId)) {
+                            result.error("INVALID_INPUT", "Select one camera recording.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val deleted = try {
+                                val dao = ANvrDatabase.get(applicationContext).recorder()
+                                val row = synchronized(MediaLeaseRegistry.LOCK) {
+                                    val ready = dao.segment(cameraId, segmentId)
+                                    if (ready == null || ready.pinned ||
+                                        ready.state !in setOf("READY", "RECOVERED") ||
+                                        MediaLeaseRegistry.leased(segmentId) ||
+                                        dao.markDeleting(cameraId, segmentId) != 1) null
+                                    else ready.copy(state = "DELETING")
+                                }
+                                row != null && RetentionCoordinator.finishDeleting(
+                                    cameraId, filesDir, dao, row)
+                            } catch (_: Exception) { false }
+                            runOnUiThread {
+                                if (deleted) result.success("DELETED")
+                                else result.error("DELETE_BLOCKED",
+                                    "This recording is protected, in use or unavailable.", null)
+                            }
+                        }, "a-nvr-camera-segment-delete").start()
                     }
                     "playContinuousSegment" -> {
                         val args = call.arguments as? Map<*, *>

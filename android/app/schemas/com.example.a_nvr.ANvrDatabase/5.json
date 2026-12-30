@@ -1,0 +1,544 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 5,
+    "identityHash": "fe84205e58a343ef0a9d63ed453e68cd",
+    "entities": [
+      {
+        "tableName": "camera",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `host` TEXT NOT NULL, `port` INTEGER NOT NULL, `path` TEXT NOT NULL, `username` TEXT NOT NULL, `credentialRef` TEXT, `profile` TEXT NOT NULL, `audioEnabled` INTEGER NOT NULL, `createdUtc` INTEGER NOT NULL, `updatedUtc` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "host",
+            "columnName": "host",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "port",
+            "columnName": "port",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "path",
+            "columnName": "path",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "username",
+            "columnName": "username",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "credentialRef",
+            "columnName": "credentialRef",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "profile",
+            "columnName": "profile",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "audioEnabled",
+            "columnName": "audioEnabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdUtc",
+            "columnName": "createdUtc",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedUtc",
+            "columnName": "updatedUtc",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "enabled",
+            "columnName": "enabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "recorder_intent",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`cameraId` TEXT NOT NULL, `desired` INTEGER NOT NULL, `mode` TEXT NOT NULL, `state` TEXT NOT NULL, `activeSessionId` TEXT, `lastCheckpointUtc` INTEGER, `lastDurableEndUtc` INTEGER, `lastErrorCode` TEXT, `updatedUtc` INTEGER NOT NULL, PRIMARY KEY(`cameraId`))",
+        "fields": [
+          {
+            "fieldPath": "cameraId",
+            "columnName": "cameraId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "desired",
+            "columnName": "desired",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mode",
+            "columnName": "mode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "activeSessionId",
+            "columnName": "activeSessionId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lastCheckpointUtc",
+            "columnName": "lastCheckpointUtc",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastDurableEndUtc",
+            "columnName": "lastDurableEndUtc",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastErrorCode",
+            "columnName": "lastErrorCode",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "updatedUtc",
+            "columnName": "updatedUtc",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "cameraId"
+          ]
+        }
+      },
+      {
+        "tableName": "recording_session",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `cameraId` TEXT NOT NULL, `state` TEXT NOT NULL, `startedUtc` INTEGER NOT NULL, `endedUtc` INTEGER, `lastCheckpointUtc` INTEGER, `lastDurableEndUtc` INTEGER, `errorCode` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cameraId",
+            "columnName": "cameraId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedUtc",
+            "columnName": "startedUtc",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endedUtc",
+            "columnName": "endedUtc",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastCheckpointUtc",
+            "columnName": "lastCheckpointUtc",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastDurableEndUtc",
+            "columnName": "lastDurableEndUtc",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "errorCode",
+            "columnName": "errorCode",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_recording_session_cameraId_startedUtc",
+            "unique": false,
+            "columnNames": [
+              "cameraId",
+              "startedUtc"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_recording_session_cameraId_startedUtc` ON `${TABLE_NAME}` (`cameraId`, `startedUtc`)"
+          }
+        ]
+      },
+      {
+        "tableName": "recording_segment",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `cameraId` TEXT NOT NULL, `sessionId` TEXT NOT NULL, `relativePath` TEXT NOT NULL, `state` TEXT NOT NULL, `startUtc` INTEGER NOT NULL, `endUtc` INTEGER, `durationMs` INTEGER, `byteSize` INTEGER NOT NULL, `videoCodec` TEXT NOT NULL, `origin` TEXT NOT NULL DEFAULT 'LIVE_RTSP', `captureTimeCertainty` TEXT NOT NULL DEFAULT 'UNCERTAIN', `pinned` INTEGER NOT NULL, `createdUtc` INTEGER NOT NULL, `recoveryNote` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cameraId",
+            "columnName": "cameraId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "sessionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "relativePath",
+            "columnName": "relativePath",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startUtc",
+            "columnName": "startUtc",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endUtc",
+            "columnName": "endUtc",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "durationMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "byteSize",
+            "columnName": "byteSize",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "videoCodec",
+            "columnName": "videoCodec",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "origin",
+            "columnName": "origin",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'LIVE_RTSP'"
+          },
+          {
+            "fieldPath": "captureTimeCertainty",
+            "columnName": "captureTimeCertainty",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'UNCERTAIN'"
+          },
+          {
+            "fieldPath": "pinned",
+            "columnName": "pinned",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdUtc",
+            "columnName": "createdUtc",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recoveryNote",
+            "columnName": "recoveryNote",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_recording_segment_relativePath",
+            "unique": true,
+            "columnNames": [
+              "relativePath"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_recording_segment_relativePath` ON `${TABLE_NAME}` (`relativePath`)"
+          },
+          {
+            "name": "index_recording_segment_cameraId_startUtc_id",
+            "unique": false,
+            "columnNames": [
+              "cameraId",
+              "startUtc",
+              "id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_recording_segment_cameraId_startUtc_id` ON `${TABLE_NAME}` (`cameraId`, `startUtc`, `id`)"
+          },
+          {
+            "name": "index_recording_segment_state_pinned_startUtc",
+            "unique": false,
+            "columnNames": [
+              "state",
+              "pinned",
+              "startUtc"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_recording_segment_state_pinned_startUtc` ON `${TABLE_NAME}` (`state`, `pinned`, `startUtc`)"
+          }
+        ]
+      },
+      {
+        "tableName": "recording_gap",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `cameraId` TEXT NOT NULL, `sessionId` TEXT NOT NULL, `startUtc` INTEGER NOT NULL, `endUtc` INTEGER, `reason` TEXT NOT NULL, `certainty` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cameraId",
+            "columnName": "cameraId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "sessionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startUtc",
+            "columnName": "startUtc",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endUtc",
+            "columnName": "endUtc",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "reason",
+            "columnName": "reason",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "certainty",
+            "columnName": "certainty",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_recording_gap_cameraId_startUtc",
+            "unique": false,
+            "columnNames": [
+              "cameraId",
+              "startUtc"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_recording_gap_cameraId_startUtc` ON `${TABLE_NAME}` (`cameraId`, `startUtc`)"
+          }
+        ]
+      },
+      {
+        "tableName": "recording_boundary",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `cameraId` TEXT NOT NULL, `sessionId` TEXT NOT NULL, `previousSegmentId` TEXT NOT NULL, `nextSegmentId` TEXT NOT NULL, `sourceDtsDeltaUs` INTEGER, `decision` TEXT NOT NULL, `recordedUtc` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cameraId",
+            "columnName": "cameraId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "sessionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "previousSegmentId",
+            "columnName": "previousSegmentId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nextSegmentId",
+            "columnName": "nextSegmentId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceDtsDeltaUs",
+            "columnName": "sourceDtsDeltaUs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "decision",
+            "columnName": "decision",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recordedUtc",
+            "columnName": "recordedUtc",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_recording_boundary_cameraId_sessionId_recordedUtc",
+            "unique": false,
+            "columnNames": [
+              "cameraId",
+              "sessionId",
+              "recordedUtc"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_recording_boundary_cameraId_sessionId_recordedUtc` ON `${TABLE_NAME}` (`cameraId`, `sessionId`, `recordedUtc`)"
+          }
+        ]
+      },
+      {
+        "tableName": "recorder_policy",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`cameraId` TEXT NOT NULL, `segmentSeconds` INTEGER NOT NULL, `quotaBytes` INTEGER NOT NULL, `reserveBytes` INTEGER NOT NULL, `retentionDays` INTEGER, `updatedUtc` INTEGER NOT NULL, PRIMARY KEY(`cameraId`))",
+        "fields": [
+          {
+            "fieldPath": "cameraId",
+            "columnName": "cameraId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "segmentSeconds",
+            "columnName": "segmentSeconds",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quotaBytes",
+            "columnName": "quotaBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reserveBytes",
+            "columnName": "reserveBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "retentionDays",
+            "columnName": "retentionDays",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "updatedUtc",
+            "columnName": "updatedUtc",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "cameraId"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'fe84205e58a343ef0a9d63ed453e68cd')"
+    ]
+  }
+}

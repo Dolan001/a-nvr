@@ -39,6 +39,9 @@ class RetentionInstrumentation : Instrumentation() {
             val pinned = addSyntheticSegment(root, dao, cameraId, 2, true)
             val leased = addSyntheticSegment(root, dao, cameraId, 3, false)
             val newest = addSyntheticSegment(root, dao, cameraId, 4, false)
+            dao.insertGap(RecordingGapEntity(UUID.randomUUID().toString(),
+                cameraId, "synthetic-session", 10, 20, "RECONNECT", "RECEIPT_TIME"))
+            check(dao.reconnectGapCount(cameraId, "synthetic-session") == 1)
             val firstPage = dao.readySegmentsPage(cameraId, null, null, 2)
             check(firstPage.map { it.id } == listOf(newest.id, leased.id))
             val secondPage = dao.readySegmentsPage(cameraId,
@@ -77,6 +80,29 @@ class RetentionInstrumentation : Instrumentation() {
             check(RetentionCoordinator.finishDeleting(deletingCamera, root, dao, deletingRow))
             check(dao.segment(deletingCamera, deleting.id)?.state == "DELETED")
             check(!File(root, deleting.relativePath).exists())
+
+            val ageCamera = UUID.randomUUID().toString()
+            val old = addSyntheticSegment(root, dao, ageCamera, 1, false)
+            val oldPinned = addSyntheticSegment(root, dao, ageCamera, 2, true)
+            val nowUtc = 10L * 86_400_000
+            val recent = addSyntheticSegment(root, dao, ageCamera, nowUtc - 5_000, false)
+            check(RetentionCoordinator.enforce(ageCamera, root, dao,
+                quota + 1_000, null, retentionDays = 1, nowUtc = nowUtc) { false })
+            check(dao.segment(ageCamera, old.id)?.state == "DELETED")
+            check(dao.segment(ageCamera, oldPinned.id)?.state == "READY")
+            check(dao.segment(ageCamera, recent.id)?.state == "READY")
+
+            val pinCamera = UUID.randomUUID().toString()
+            val protectedByAction = addSyntheticSegment(root, dao, pinCamera, 1, false)
+            check(dao.setPinned(pinCamera, protectedByAction.id, true) == 1)
+            check(dao.setPinned(ageCamera, protectedByAction.id, false) == 0)
+            check(!RetentionCoordinator.enforce(pinCamera, root, dao,
+                quota - 150, null) { false })
+            check(dao.segment(pinCamera, protectedByAction.id)?.state == "READY")
+            check(dao.setPinned(pinCamera, protectedByAction.id, false) == 1)
+            check(RetentionCoordinator.enforce(pinCamera, root, dao,
+                quota - 150, null) { false })
+            check(dao.segment(pinCamera, protectedByAction.id)?.state == "DELETED")
         } finally {
             database.close()
             root.deleteRecursively()

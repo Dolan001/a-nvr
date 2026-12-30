@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:a_nvr/main.dart';
 import 'package:a_nvr/camera_recordings_screen.dart';
+import 'package:a_nvr/camera_recording_settings_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -547,6 +548,7 @@ void main() {
           'readySegments': 0,
           'contiguousRotations': 2,
           'sourceDiscontinuities': 0,
+          'reconnectGaps': 1,
           'largestBoundaryDeltaUs': 33333,
         };
       }
@@ -595,6 +597,7 @@ void main() {
       find.textContaining('largest source DTS step: 33 ms'),
       findsOneWidget,
     );
+    expect(find.textContaining('reconnect gaps: 1'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Stop Imou Ranger 2 continuous test'),
       120,
@@ -686,6 +689,8 @@ void main() {
     const segmentId = '123e4567-e89b-12d3-a456-426614174001';
     Map<dynamic, dynamic>? listed;
     Map<dynamic, dynamic>? played;
+    Map<dynamic, dynamic>? protected;
+    Map<dynamic, dynamic>? deleted;
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'listCameraSegments') {
         listed = call.arguments as Map;
@@ -696,12 +701,21 @@ void main() {
             'durationMs': 31000,
             'byteSize': 102400,
             'state': 'READY',
+            'pinned': false,
           },
         ];
       }
       if (call.method == 'playContinuousSegment') {
         played = call.arguments as Map;
         return 'OPENED';
+      }
+      if (call.method == 'setContinuousSegmentPinned') {
+        protected = call.arguments as Map;
+        return 'UPDATED';
+      }
+      if (call.method == 'deleteContinuousSegment') {
+        deleted = call.arguments as Map;
+        return 'DELETED';
       }
       return null;
     });
@@ -719,6 +733,86 @@ void main() {
     await tester.tap(find.byType(ListTile).first);
     await tester.pumpAndSettle();
     expect(played, {'cameraId': cameraId, 'segmentId': segmentId});
+    await tester.tap(find.byTooltip('Recording actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pin recording'));
+    await tester.pumpAndSettle();
+    expect(protected, {
+      'cameraId': cameraId,
+      'segmentId': segmentId,
+      'pinned': true,
+    });
+    expect(find.textContaining('Pinned'), findsOneWidget);
+    await tester.tap(find.byTooltip('Recording actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Unpin recording'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Unpin'));
+    await tester.pumpAndSettle();
+    expect(protected?['pinned'], false);
+    await tester.tap(find.byTooltip('Recording actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete recording'));
+    await tester.pumpAndSettle();
+    expect(deleted, isNull);
+    await tester.tap(find.text('Delete recording').last);
+    await tester.pumpAndSettle();
+    expect(deleted, {'cameraId': cameraId, 'segmentId': segmentId});
+    expect(find.byType(ListTile), findsNothing);
+  });
+
+  testWidgets('recording policy saves selected camera and segment target', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    Map<dynamic, dynamic>? saved;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getRecordingPolicy') {
+        return {
+          'segmentSeconds': 30,
+          'quotaBytes': 1073741824,
+          'availableBytes': 7516192768,
+          'recommendedReserveBytes': 2147483648,
+          'retentionDays': null,
+        };
+      }
+      if (call.method == 'setRecordingPolicy') {
+        saved = call.arguments as Map;
+        return 'SAVED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CameraRecordingSettingsScreen(
+          cameraId: cameraId,
+          cameraName: 'Imou Ranger 2',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('30 seconds'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('60 seconds').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save recording settings'));
+    await tester.pumpAndSettle();
+    expect(saved, {
+      'cameraId': cameraId,
+      'segmentSeconds': 60,
+      'quotaBytes': 1073741824,
+      'retentionDays': 0,
+    });
+    await tester.tap(find.text('Off'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1 day').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save recording settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enable shorter age retention?'), findsOneWidget);
+    await tester.tap(find.text('Enable age retention'));
+    await tester.pumpAndSettle();
+    expect(saved?['retentionDays'], 1);
   });
 
   testWidgets('missing password after endpoint selection does not start', (

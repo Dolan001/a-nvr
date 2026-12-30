@@ -10,13 +10,19 @@ internal object RetentionCoordinator {
     private const val MARGIN_BYTES = 64L * 1024 * 1024
 
     fun enforce(cameraId: String, filesDir: File, dao: RecorderDao,
-        quotaBytes: Long, protectedSegmentId: String?, cancelled: () -> Boolean): Boolean {
+        quotaBytes: Long, protectedSegmentId: String?, retentionDays: Int? = null,
+        nowUtc: Long = System.currentTimeMillis(), cancelled: () -> Boolean): Boolean {
         val target = quotaBytes - MARGIN_BYTES
+        val cutoff = retentionDays?.let { nowUtc - it * 86_400_000L }
         repeat(200) {
             if (cancelled()) return false
-            if (dao.ownedBytes(cameraId) <= target) return true
+            val belowQuota = dao.ownedBytes(cameraId) <= target
+            val candidates = if (!belowQuota) dao.oldestReclaimable(cameraId, 50)
+                else if (cutoff != null) dao.oldestExpired(cameraId, cutoff, 50)
+                else emptyList()
+            if (belowQuota && candidates.isEmpty()) return true
             var reclaimed = false
-            for (row in dao.oldestReclaimable(cameraId, 50)) {
+            for (row in candidates) {
                 if (cancelled()) return false
                 if (row.id == protectedSegmentId) continue
                 val file = ownedReadyFile(cameraId, filesDir, row.relativePath) ?: return false
@@ -35,7 +41,7 @@ internal object RetentionCoordinator {
                 reclaimed = true
                 break
             }
-            if (!reclaimed) return false
+            if (!reclaimed) return belowQuota
         }
         return dao.ownedBytes(cameraId) <= target
     }

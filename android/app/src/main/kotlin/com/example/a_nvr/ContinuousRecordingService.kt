@@ -34,8 +34,6 @@ internal class ContinuousRecordingService : Service() {
         const val CAMERA_ID = "cameraId"
         private const val CHANNEL = "continuous_recording"
         private const val NOTIFICATION_ID = 1002
-        private const val RESERVE_BYTES = 2L * 1024 * 1024 * 1024
-        private const val MAX_OWNED_BYTES = 1024L * 1024 * 1024
         val activeCameraId = AtomicReference<String?>(null)
     }
 
@@ -107,6 +105,18 @@ internal class ContinuousRecordingService : Service() {
             if (!CameraInputPolicy.savedCamera(camera.name, camera.host, camera.port,
                     camera.path, camera.username, password))
                 throw RecorderFailure("INVALID_CAMERA_SETUP")
+            val policy = dao.policy(cameraId) ?: run {
+                val volume = StatFs(filesDir.absolutePath)
+                val reserve = RecorderPolicyRules.defaultReserveBytes(volume.totalBytes)
+                val quota = RecorderPolicyRules.defaultQuotaBytes(
+                    volume.availableBytes, reserve)
+                if (quota < 1024L * 1024 * 1024) throw RecorderFailure("STORAGE_LOW")
+                RecorderPolicyEntity(cameraId, 60, quota, reserve, null,
+                    System.currentTimeMillis()).also { dao.savePolicy(it) }
+            }
+            if (!RecorderPolicyRules.valid(policy.segmentSeconds, policy.quotaBytes,
+                    policy.reserveBytes, policy.retentionDays))
+                throw RecorderFailure("INVALID_POLICY")
             val old = dao.intent(cameraId)
             if (!RecorderRecovery.reconcile(cameraId, filesDir, dao))
                 throw RecorderFailure("RECOVERY_REQUIRED")
@@ -134,9 +144,10 @@ internal class ContinuousRecordingService : Service() {
             }
             var failureCount = 0
             while (!stopRequested.get()) {
-                wakeLock.acquire(120_000L)
+                wakeLock.acquire((policy.segmentSeconds * 3L + 30L) * 1000L)
                 if (!RetentionCoordinator.enforce(cameraId, filesDir, dao,
-                        MAX_OWNED_BYTES, null, stopRequested::get)) {
+                        policy.quotaBytes, null, policy.retentionDays,
+                        cancelled = stopRequested::get)) {
                     if (stopRequested.get()) break
                     throw RecorderFailure("STORAGE_QUOTA_BLOCKED")
                 }
@@ -151,7 +162,7 @@ internal class ContinuousRecordingService : Service() {
                         if (opened != 0) throw RecorderFailure(
                             if (opened == -3) "UNSUPPORTED_CODEC" else "RTSP_OPEN_FAILED")
                     }
-                    writeOneSegment(cameraId, sessionId, lastDurableEndUtc)
+                    writeOneSegment(cameraId, sessionId, lastDurableEndUtc, policy)
                 } catch (failure: RecorderFailure) {
                     closeNative()
                     gapPending = true
@@ -203,7 +214,8 @@ internal class ContinuousRecordingService : Service() {
                     lastDurableEndUtc, null, System.currentTimeMillis())
                 if (!stopRequested.get() &&
                     !RetentionCoordinator.enforce(cameraId, filesDir, dao,
-                        MAX_OWNED_BYTES, segment.id, stopRequested::get)) {
+                        policy.quotaBytes, segment.id, policy.retentionDays,
+                        cancelled = stopRequested::get)) {
                     if (stopRequested.get()) break
                     throw RecorderFailure("STORAGE_QUOTA_BLOCKED")
                 }
@@ -248,13 +260,13 @@ internal class ContinuousRecordingService : Service() {
         val firstSourceDtsUs: Long, val lastSourceDtsUs: Long, val nativeResult: Int)
 
     private fun writeOneSegment(cameraId: String, sessionId: String,
-        lastDurableEndUtc: Long?): Published {
+        lastDurableEndUtc: Long?, policy: RecorderPolicyEntity): Published {
         val root = File(filesDir, "media/v1/$cameraId/video")
         val now = java.time.Instant.now().atZone(java.time.ZoneOffset.UTC)
         val directory = File(root, "%04d/%02d/%02d".format(java.util.Locale.ROOT,
             now.year, now.monthValue, now.dayOfMonth))
         if (!directory.exists() && !directory.mkdirs()) throw RecorderFailure("STORAGE_LOW")
-        if (StatFs(directory.absolutePath).availableBytes < RESERVE_BYTES)
+        if (StatFs(directory.absolutePath).availableBytes < policy.reserveBytes)
             throw RecorderFailure("STORAGE_LOW")
         val id = UUID.randomUUID().toString()
         val base = "${System.currentTimeMillis()}_$id.mkv"
@@ -271,7 +283,8 @@ internal class ContinuousRecordingService : Service() {
         var stats: LongArray? = null
         try {
             if (!stopRequested.get()) {
-                nativeResult = ContinuousNativeWriter.writeSegment(handle, part.absolutePath, 30)
+                nativeResult = ContinuousNativeWriter.writeSegment(handle, part.absolutePath,
+                    policy.segmentSeconds, policy.reserveBytes)
                 stats = ContinuousNativeWriter.stats(handle)
             }
         } catch (_: UnsatisfiedLinkError) {
@@ -280,7 +293,8 @@ internal class ContinuousRecordingService : Service() {
             throw RecorderFailure("NATIVE_UNAVAILABLE")
         } catch (_: Exception) { }
         val bytes = if (part.isFile) part.length() else 0L
-        if (!SegmentEvidencePolicy.plausibleContinuousSegment(nativeResult, stats, bytes) ||
+        if (!SegmentEvidencePolicy.plausibleContinuousSegment(nativeResult, stats, bytes,
+                policy.segmentSeconds) ||
             !SegmentFirstFrameValidator.check(part)) {
             dao.quarantine(cameraId, id, bytes, "VALIDATION_FAILED")
             throw RecorderFailure(when (nativeResult) {

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'camera_recordings_screen.dart';
+import 'camera_recording_settings_screen.dart';
 
 void main() => runApp(const ANvrApp());
 
@@ -59,6 +60,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   final Map<String, int> _readySegmentCounts = {};
   final Map<String, int> _contiguousRotationCounts = {};
   final Map<String, int> _sourceDiscontinuityCounts = {};
+  final Map<String, int> _reconnectGapCounts = {};
   final Map<String, int> _largestBoundaryDeltaMs = {};
   final Map<String, String> _continuousFeedback = {};
   int _cameraListGeneration = 0;
@@ -175,6 +177,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
       final count = status?['readySegments'];
       final rotations = status?['contiguousRotations'];
       final discontinuities = status?['sourceDiscontinuities'];
+      final reconnectGaps = status?['reconnectGaps'];
       final boundaryDeltaUs = status?['largestBoundaryDeltaUs'];
       setState(() {
         _continuousStates[cameraId] =
@@ -189,6 +192,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             discontinuities is int && discontinuities >= 0
             ? discontinuities
             : 0;
+        _reconnectGapCounts[cameraId] =
+            reconnectGaps is int && reconnectGaps >= 0 ? reconnectGaps : 0;
         _largestBoundaryDeltaMs[cameraId] =
             boundaryDeltaUs is int && boundaryDeltaUs >= 0
             ? boundaryDeltaUs ~/ 1000
@@ -1099,13 +1104,14 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               '${_contiguousRotationCounts[camera.cameraId] ?? 0}; '
               'source discontinuities: '
               '${_sourceDiscontinuityCounts[camera.cameraId] ?? 0}; '
+              'reconnect gaps: ${_reconnectGapCounts[camera.cameraId] ?? 0}; '
               'largest source DTS step: '
               '${_largestBoundaryDeltaMs[camera.cameraId] ?? 0} ms',
             ),
             const Text(
-              'Experimental continuous test: one RTSP session with 30-second '
-              'keyframe-aligned segments, explicit outage gaps, and a 1 GiB '
-              'rolling quota. Rotation and long-run reliability need device verification.',
+              'Experimental continuous test: one RTSP session with '
+              'keyframe-aligned segments, saved camera storage settings and '
+              'explicit outage gaps. Long-run reliability needs device verification.',
             ),
             OutlinedButton(
               onPressed: () => _startContinuous(camera.cameraId),
@@ -1134,6 +1140,17 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
                 ),
               ),
               child: Text('Browse ${camera.name} recordings'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => CameraRecordingSettingsScreen(
+                    cameraId: camera.cameraId,
+                    cameraName: camera.name,
+                  ),
+                ),
+              ),
+              child: Text('${camera.name} recording settings'),
             ),
             if (_continuousFeedback[camera.cameraId]?.isNotEmpty == true)
               Text(_continuousFeedback[camera.cameraId]!),

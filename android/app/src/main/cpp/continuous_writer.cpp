@@ -82,9 +82,11 @@ static int open_input(ContinuousHandle *handle, const char *url,
 }
 
 static int write_segment(ContinuousHandle *handle, const char *path,
-                         int seconds) {
+                         int seconds, int64_t reserve_bytes) {
     if (!handle->input || !path || (seconds != 30 && seconds != 60 &&
-        seconds != 120 && seconds != 300) || access(path, F_OK) == 0)
+        seconds != 120 && seconds != 300) ||
+        reserve_bytes < int64_t(2) * 1024 * 1024 * 1024 ||
+        access(path, F_OK) == 0)
         return -1;
     for (auto &value : handle->evidence) value = 0;
     handle->evidence[4] = INT64_MIN;
@@ -189,8 +191,12 @@ static int write_segment(ContinuousHandle *handle, const char *path,
             written_bytes - last_space_check_bytes >= int64_t(16) * 1024 * 1024) {
             struct statvfs filesystem = {};
             if (statvfs(path, &filesystem) != 0) limit_result = -11;
-            else limit_result = phase0_storage_limit_result(written_bytes,
-                int64_t(filesystem.f_bavail) * filesystem.f_frsize);
+            else {
+                const int64_t free_bytes =
+                    int64_t(filesystem.f_bavail) * filesystem.f_frsize;
+                limit_result = free_bytes < reserve_bytes ? -11 :
+                    phase0_storage_limit_result(written_bytes, free_bytes);
+            }
             last_space_check_us = now;
             last_space_check_bytes = written_bytes;
             if (limit_result != 0) break;
@@ -246,11 +252,12 @@ Java_com_example_a_1nvr_ContinuousNativeWriter_open(JNIEnv *env, jobject,
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_example_a_1nvr_ContinuousNativeWriter_writeSegment(JNIEnv *env, jobject,
-    jlong value, jstring jpath, jint seconds) {
+    jlong value, jstring jpath, jint seconds, jlong reserve_bytes) {
     auto *handle = reinterpret_cast<ContinuousHandle *>(value);
     if (!handle || !jpath || handle->running.exchange(true)) return -1;
     const char *path = env->GetStringUTFChars(jpath, nullptr);
-    const int result = path ? write_segment(handle, path, seconds) : -2;
+    const int result = path ? write_segment(handle, path, seconds,
+                                           reserve_bytes) : -2;
     if (path) env->ReleaseStringUTFChars(jpath, path);
     handle->running = false;
     return result;

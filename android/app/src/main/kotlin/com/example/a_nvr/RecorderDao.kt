@@ -8,6 +8,12 @@ import androidx.room.Query
 /** All media queries are scoped by the immutable camera UUID. */
 @Dao
 internal interface RecorderDao {
+    @Query("SELECT * FROM recorder_policy WHERE cameraId = :cameraId LIMIT 1")
+    fun policy(cameraId: String): RecorderPolicyEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun savePolicy(policy: RecorderPolicyEntity)
+
     @Query("SELECT * FROM recorder_intent WHERE cameraId = :cameraId LIMIT 1")
     fun intent(cameraId: String): RecorderIntentEntity?
 
@@ -88,9 +94,19 @@ internal interface RecorderDao {
         "ORDER BY startUtc ASC, id ASC LIMIT :limit")
     fun oldestReclaimable(cameraId: String, limit: Int): List<RecordingSegmentEntity>
 
+    @Query("SELECT * FROM recording_segment WHERE cameraId = :cameraId " +
+        "AND state IN ('READY', 'RECOVERED') AND pinned = 0 AND endUtc < :cutoffUtc " +
+        "ORDER BY endUtc ASC, id ASC LIMIT :limit")
+    fun oldestExpired(cameraId: String, cutoffUtc: Long,
+        limit: Int): List<RecordingSegmentEntity>
+
     @Query("UPDATE recording_segment SET state = 'DELETING' WHERE cameraId = :cameraId " +
         "AND id = :segmentId AND state IN ('READY', 'RECOVERED') AND pinned = 0")
     fun markDeleting(cameraId: String, segmentId: String): Int
+
+    @Query("UPDATE recording_segment SET pinned = :pinned WHERE cameraId = :cameraId " +
+        "AND id = :segmentId AND state IN ('READY', 'RECOVERED')")
+    fun setPinned(cameraId: String, segmentId: String, pinned: Boolean): Int
 
     @Query("UPDATE recording_segment SET state = 'MISSING', byteSize = 0, " +
         "recoveryNote = 'FILE_NOT_FOUND' WHERE cameraId = :cameraId AND id = :segmentId " +
@@ -128,6 +144,10 @@ internal interface RecorderDao {
     @Query("SELECT MAX(sourceDtsDeltaUs) FROM recording_boundary WHERE " +
         "cameraId = :cameraId AND sessionId = :sessionId AND sourceDtsDeltaUs >= 0")
     fun largestBoundaryDeltaUs(cameraId: String, sessionId: String): Long?
+
+    @Query("SELECT COUNT(*) FROM recording_gap WHERE cameraId = :cameraId " +
+        "AND sessionId = :sessionId AND reason = 'RECONNECT'")
+    fun reconnectGapCount(cameraId: String, sessionId: String): Int
 
     @Query("SELECT * FROM recording_gap WHERE cameraId = :cameraId AND sessionId = :sessionId " +
         "AND endUtc IS NULL ORDER BY startUtc DESC LIMIT 1")
