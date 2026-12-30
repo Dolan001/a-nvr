@@ -9,8 +9,11 @@ import java.util.UUID
 
 /** Device-only synthetic retention checks. Uses a private scratch root and in-memory Room. */
 class RetentionInstrumentation : Instrumentation() {
+    private var verifySavedImouPolicy = false
+
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        verifySavedImouPolicy = arguments?.getString("verifySavedImouPolicy") == "true"
         start()
     }
 
@@ -24,7 +27,24 @@ class RetentionInstrumentation : Instrumentation() {
             false
         }
         result.putString("retention", if (passed) "PASS" else "FAIL")
-        finish(if (passed) Activity.RESULT_OK else Activity.RESULT_CANCELED, result)
+        val policyPassed = if (verifySavedImouPolicy) try {
+            checkSavedImouPolicy()
+            true
+        } catch (_: Throwable) { false } else true
+        if (verifySavedImouPolicy) result.putString("savedPolicy",
+            if (policyPassed) "PASS" else "FAIL")
+        finish(if (passed && policyPassed) Activity.RESULT_OK else
+            Activity.RESULT_CANCELED, result)
+    }
+
+    private fun checkSavedImouPolicy() {
+        val database = ANvrDatabase.get(targetContext)
+        val matches = database.cameras().list().filter { it.name == "Imou Ranger 2" }
+        check(matches.size == 1)
+        val policy = checkNotNull(database.recorder().policy(matches.single().id))
+        check(policy.segmentSeconds == 60)
+        check(policy.quotaBytes == 1024L * 1024 * 1024)
+        check(policy.retentionDays == null)
     }
 
     private fun checkRetention() {
