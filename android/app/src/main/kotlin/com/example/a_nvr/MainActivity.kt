@@ -192,6 +192,35 @@ class MainActivity : FlutterActivity() {
                             }
                         }, "a-nvr-camera-connection-read").start()
                     }
+                    "getSavedCameraCapability" -> {
+                        val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId")
+                            as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId)) {
+                            result.error("INVALID_INPUT", "Select a saved camera.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val capability = try {
+                                val database = ANvrDatabase.get(applicationContext)
+                                val camera = database.cameras().find(cameraId)
+                                val observed = database.cameras().capability(cameraId)
+                                if (camera == null) null else if (observed == null ||
+                                    observed.connectionUpdatedUtc != camera.updatedUtc)
+                                    mapOf("status" to "UNKNOWN")
+                                else mapOf("status" to "VERIFIED_FIRST_FRAME",
+                                    "videoCodec" to observed.videoCodec,
+                                    "width" to observed.width,
+                                    "height" to observed.height,
+                                    "estimatedBitrate" to observed.estimatedBitrate,
+                                    "checkedUtc" to observed.checkedUtc)
+                            } catch (_: Exception) { null }
+                            runOnUiThread {
+                                if (capability == null) result.error("NOT_FOUND",
+                                    "Camera capability is unavailable.", null)
+                                else result.success(capability)
+                            }
+                        }, "a-nvr-camera-capability-read").start()
+                    }
                     "updateSavedCameraConnection" -> {
                         val args = call.arguments as? Map<*, *>
                         val cameraId = args?.get("cameraId") as? String ?: ""
@@ -244,9 +273,13 @@ class MainActivity : FlutterActivity() {
                                                 credentials.stage(cameraId, oldRef, newRef, secret)
                                             if (staged && ContinuousRecordingService.activeCameraId
                                                     .get() == null) {
-                                                updated = database.cameras().updateConnection(
-                                                    cameraId, host, port, path, username,
-                                                    newRef, System.currentTimeMillis()) == 1
+                                                database.runInTransaction {
+                                                    updated = database.cameras().updateConnection(
+                                                        cameraId, host, port, path, username,
+                                                        newRef, System.currentTimeMillis()) == 1
+                                                    if (updated) database.cameras()
+                                                        .clearCapability(cameraId)
+                                                }
                                             }
                                         }
                                     }

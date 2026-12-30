@@ -67,11 +67,20 @@ class RetentionInstrumentation : Instrumentation() {
         try {
             liveActivity = startActivitySync(Intent(targetContext,
                 PhaseZeroLiveActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            repeat(100) {
-                if (PhaseZeroLiveActivity.savedFirstFrameRendered.get()) return
+            for (attempt in 0 until 100) {
+                if (PhaseZeroLiveActivity.savedFirstFrameRendered.get()) break
                 Thread.sleep(250)
             }
-            check(false) { "No saved-camera live frame" }
+            check(PhaseZeroLiveActivity.savedFirstFrameRendered.get())
+            var observed: CameraCapabilityEntity? = null
+            for (attempt in 0 until 40) {
+                observed = database.cameras().capability(cameraId)
+                if (observed != null) break
+                Thread.sleep(100)
+            }
+            check(observed?.mainOk == true)
+            check(observed.width > 0 && observed.height > 0)
+            check(observed.connectionUpdatedUtc == matches.single().updatedUtc)
         } finally {
             PhaseZeroLiveActivity.pendingSavedCameraId.compareAndSet(cameraId, null)
             liveActivity?.let { activity -> runOnMainSync { activity.finish() } }
@@ -132,6 +141,11 @@ class RetentionInstrumentation : Instrumentation() {
                 "/fixture", "fixture", replacementRef, 3) == 1)
             check(database.cameras().find(cameraId)?.credentialRef == replacementRef)
             check(database.cameras().find(cameraId)?.id == cameraId)
+            database.cameras().saveCapability(CameraCapabilityEntity(cameraId,
+                4, 3, "H264", 1280, 720, null, true))
+            check(database.cameras().capability(cameraId)?.width == 1280)
+            check(database.cameras().clearCapability(cameraId) == 1)
+            check(database.cameras().capability(cameraId) == null)
             check(dao.readySegmentsPage(cameraId, null, null, 10).isNotEmpty())
             val firstPage = dao.readySegmentsPage(cameraId, null, null, 2)
             check(firstPage.map { it.id } == listOf(newest.id, leased.id))

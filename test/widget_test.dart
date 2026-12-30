@@ -919,6 +919,14 @@ void main() {
           'username': 'fixture',
         };
       }
+      if (call.method == 'getSavedCameraCapability') {
+        return {
+          'status': 'VERIFIED_FIRST_FRAME',
+          'videoCodec': 'H264',
+          'width': 1280,
+          'height': 720,
+        };
+      }
       if (call.method == 'updateSavedCameraConnection') {
         changed = call.arguments as Map;
         return 'UPDATED';
@@ -935,6 +943,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.textContaining('H264, 1280 × 720'), findsOneWidget);
     final password = find.widgetWithText(
       TextField,
       'New camera device password',
@@ -966,6 +975,7 @@ void main() {
       'password': 'synthetic-new-secret',
     });
     expect(tester.widget<TextField>(password).controller?.text, isEmpty);
+    expect(find.textContaining('Stream capability: unknown'), findsOneWidget);
   });
 
   testWidgets('recording policy saves selected camera and segment target', (

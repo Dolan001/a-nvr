@@ -7,6 +7,15 @@ import androidx.room.Query
 
 @Dao
 internal interface CameraDao {
+    @Query("SELECT * FROM camera_capability WHERE cameraId = :cameraId LIMIT 1")
+    fun capability(cameraId: String): CameraCapabilityEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun saveCapability(capability: CameraCapabilityEntity)
+
+    @Query("DELETE FROM camera_capability WHERE cameraId = :cameraId")
+    fun clearCapability(cameraId: String): Int
+
     @Query("SELECT * FROM camera WHERE id = :cameraId LIMIT 1")
     fun find(cameraId: String): CameraEntity?
 

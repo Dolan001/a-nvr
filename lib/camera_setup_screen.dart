@@ -30,6 +30,7 @@ class _CameraSetupScreenState extends State<CameraSetupScreen> {
   bool _busy = false;
   bool _connectionLoaded = false;
   String _message = '';
+  String _capability = 'Stream capability: unknown until live view is tested.';
 
   @override
   void initState() {
@@ -37,6 +38,7 @@ class _CameraSetupScreenState extends State<CameraSetupScreen> {
     _name = TextEditingController(text: widget.cameraName);
     _enabled = widget.enabled;
     _loadConnection();
+    _loadCapability();
   }
 
   @override
@@ -75,6 +77,29 @@ class _CameraSetupScreenState extends State<CameraSetupScreen> {
     }
   }
 
+  Future<void> _loadCapability() async {
+    try {
+      final raw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('getSavedCameraCapability', {
+            'cameraId': widget.cameraId,
+          })
+          .timeout(const Duration(seconds: 8));
+      if (!mounted || raw?['status'] != 'VERIFIED_FIRST_FRAME') return;
+      final codec = raw?['videoCodec'];
+      final width = raw?['width'];
+      final height = raw?['height'];
+      if (codec is String && width is int && height is int) {
+        setState(
+          () => _capability =
+              'Last verified live frame: $codec, $width × $height. '
+              'Recheck after changing the camera connection.',
+        );
+      }
+    } catch (_) {
+      // No capability row is a normal state before a successful live preview.
+    }
+  }
+
   Future<void> _saveConnection() async {
     if (_busy || !_connectionLoaded) return;
     setState(() {
@@ -93,10 +118,11 @@ class _CameraSetupScreenState extends State<CameraSetupScreen> {
           })
           .timeout(const Duration(seconds: 8));
       if (mounted) {
-        setState(
-          () => _message =
-              'Camera connection saved. Test live view before recording.',
-        );
+        setState(() {
+          _message =
+              'Camera connection saved. Test live view before recording.';
+          _capability = 'Stream capability: unknown until live view is tested.';
+        });
       }
     } catch (_) {
       if (mounted) {
@@ -186,6 +212,7 @@ class _CameraSetupScreenState extends State<CameraSetupScreen> {
                 : (value) => setState(() => _enabled = value),
           ),
           const Text('The camera ID and existing recordings stay together.'),
+          Text(_capability),
           ElevatedButton(
             onPressed: _busy ? null : _save,
             child: const Text('Save camera setup'),

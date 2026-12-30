@@ -11,6 +11,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -25,7 +26,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 class PhaseZeroLiveActivity : Activity() {
     data class Request(val host: String, val port: Int, val path: String,
                        val username: String, val password: String,
-                       val concurrentTest: Boolean)
+                       val concurrentTest: Boolean,
+                       val savedCameraId: String? = null,
+                       val connectionUpdatedUtc: Long? = null)
 
     companion object {
         val pending = AtomicReference<Request?>(null)
@@ -83,7 +86,8 @@ class PhaseZeroLiveActivity : Activity() {
                             .load(credentialRef)
                         if (secret == null) null else try {
                             Request(camera.host, camera.port, camera.path,
-                                camera.username, secret.toString(Charsets.UTF_8), false)
+                                camera.username, secret.toString(Charsets.UTF_8), false,
+                                savedCameraId, camera.updatedUtc)
                         } finally { secret.fill(0) }
                     }
                 } catch (_: Exception) { null }
@@ -136,7 +140,35 @@ class PhaseZeroLiveActivity : Activity() {
             media.addListener(object : Player.Listener {
                 override fun onRenderedFirstFrame() {
                     firstFrame = true
-                    if (savedMode) savedFirstFrameRendered.set(true)
+                    if (savedMode) {
+                        savedFirstFrameRendered.set(true)
+                        val format = media.videoFormat
+                        val cameraId = request.savedCameraId
+                        val connectionVersion = request.connectionUpdatedUtc
+                        if (format != null && cameraId != null &&
+                            connectionVersion != null && format.width > 0 &&
+                            format.height > 0) {
+                            val codec = when (format.sampleMimeType) {
+                                MimeTypes.VIDEO_H264 -> "H264"
+                                MimeTypes.VIDEO_H265 -> "HEVC"
+                                else -> "OTHER"
+                            }
+                            val observation = CameraCapabilityEntity(cameraId,
+                                System.currentTimeMillis(), connectionVersion, codec,
+                                format.width, format.height,
+                                format.bitrate.takeIf { it > 0 }, true)
+                            Thread({
+                                try {
+                                    val database = ANvrDatabase.get(applicationContext)
+                                    database.runInTransaction {
+                                        if (database.cameras().find(cameraId)?.updatedUtc ==
+                                            connectionVersion) database.cameras()
+                                            .saveCapability(observation)
+                                    }
+                                } catch (_: Exception) { }
+                            }, "a-nvr-capability-save").start()
+                        }
+                    }
                     status.text = if (request.concurrentTest)
                         "Live frame rendered during recording. Verify the recorder result after this test."
                     else if (savedMode) "Live frame rendered from saved camera"
