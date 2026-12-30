@@ -138,6 +138,12 @@ class RetentionInstrumentation : Instrumentation() {
             val secondPage = dao.readySegmentsPage(cameraId,
                 firstPage.last().startUtc, firstPage.last().id, 2)
             check(secondPage.map { it.id } == listOf(pinned.id, oldest.id))
+            check(dao.readySegmentsInWindow(cameraId, 30_001, 30_003,
+                null, null, 10).map { it.id } == listOf(newest.id, leased.id, pinned.id))
+            check(dao.readySegmentsInWindow(UUID.randomUUID().toString(),
+                30_001, 30_003, null, null, 10).isEmpty())
+            check(dao.readySegmentsInWindow(cameraId, 30_001, 30_003,
+                null, null, 2).map { it.id } == listOf(newest.id, leased.id))
             val quota = 64L * 1024 * 1024 + 150
             MediaLeaseRegistry.acquire(leased.id)
             try {

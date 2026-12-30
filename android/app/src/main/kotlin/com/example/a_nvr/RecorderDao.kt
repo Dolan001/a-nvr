@@ -61,6 +61,15 @@ internal interface RecorderDao {
     fun readySegmentsPage(cameraId: String, beforeStartUtc: Long?,
         beforeId: String?, limit: Int): List<RecordingSegmentEntity>
 
+    @Query("SELECT * FROM recording_segment WHERE cameraId = :cameraId " +
+        "AND state IN ('READY', 'RECOVERED') " +
+        "AND startUtc < :toUtc AND endUtc > :fromUtc " +
+        "AND (:beforeStartUtc IS NULL OR startUtc < :beforeStartUtc OR " +
+        "(startUtc = :beforeStartUtc AND id < :beforeId)) " +
+        "ORDER BY startUtc DESC, id DESC LIMIT :limit")
+    fun readySegmentsInWindow(cameraId: String, fromUtc: Long, toUtc: Long,
+        beforeStartUtc: Long?, beforeId: String?, limit: Int): List<RecordingSegmentEntity>
+
     @Query("UPDATE recording_segment SET state = 'FINALIZING', startUtc = :startUtc, endUtc = :endUtc, " +
         "durationMs = :durationMs, byteSize = :byteSize WHERE cameraId = :cameraId " +
         "AND id = :segmentId AND state = 'WRITING'")

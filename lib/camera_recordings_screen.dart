@@ -28,6 +28,7 @@ class _CameraRecordingsScreenState extends State<CameraRecordingsScreen> {
   bool _hasMore = true;
   String _message = '';
   int _generation = 0;
+  DateTime? _selectedDay;
 
   @override
   void initState() {
@@ -46,18 +47,30 @@ class _CameraRecordingsScreenState extends State<CameraRecordingsScreen> {
     if (!restart && !_hasMore) return;
     final generation = ++_generation;
     final cursor = restart || _rows.isEmpty ? null : _rows.last;
+    final day = _selectedDay;
+    final fromUtc = day == null
+        ? null
+        : DateTime(day.year, day.month, day.day).millisecondsSinceEpoch;
+    final toUtc = day == null
+        ? null
+        : DateTime(day.year, day.month, day.day + 1).millisecondsSinceEpoch;
     setState(() {
       _loading = true;
       _message = '';
     });
     try {
+      final request = <String, Object?>{
+        'cameraId': widget.cameraId,
+        'limit': _pageSize,
+        if (cursor != null) 'beforeStartUtc': cursor.startUtc,
+        if (cursor != null) 'beforeId': cursor.id,
+      };
+      if (fromUtc != null && toUtc != null) {
+        request['fromUtc'] = fromUtc;
+        request['toUtc'] = toUtc;
+      }
       final raw = await _channel
-          .invokeMethod<List<dynamic>>('listCameraSegments', {
-            'cameraId': widget.cameraId,
-            'limit': _pageSize,
-            if (cursor != null) 'beforeStartUtc': cursor.startUtc,
-            if (cursor != null) 'beforeId': cursor.id,
-          })
+          .invokeMethod<List<dynamic>>('listCameraSegments', request)
           .timeout(const Duration(seconds: 8));
       if (!mounted || generation != _generation) return;
       final page = (raw ?? [])
@@ -78,6 +91,30 @@ class _CameraRecordingsScreenState extends State<CameraRecordingsScreen> {
         _message = 'Recordings could not be loaded.';
       });
     }
+  }
+
+  void _selectDay(DateTime? day) {
+    if (_selectedDay == day) return;
+    _generation++;
+    setState(() {
+      _selectedDay = day;
+      _rows.clear();
+      _loading = false;
+      _hasMore = true;
+      _message = '';
+    });
+    _loadPage();
+  }
+
+  Future<void> _pickDay() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: now,
+      initialDate: _selectedDay ?? now,
+    );
+    if (picked != null && mounted) _selectDay(picked);
   }
 
   Future<void> _play(String segmentId) async {
@@ -198,6 +235,23 @@ class _CameraRecordingsScreenState extends State<CameraRecordingsScreen> {
     appBar: AppBar(title: Text('${widget.cameraName} recordings')),
     body: Column(
       children: [
+        Row(
+          children: [
+            TextButton(
+              onPressed: _pickDay,
+              child: Text(
+                _selectedDay == null
+                    ? 'Filter by day'
+                    : 'Day: ${_selectedDay!.year}-${_selectedDay!.month.toString().padLeft(2, '0')}-${_selectedDay!.day.toString().padLeft(2, '0')}',
+              ),
+            ),
+            if (_selectedDay != null)
+              TextButton(
+                onPressed: () => _selectDay(null),
+                child: const Text('All dates'),
+              ),
+          ],
+        ),
         TextButton(
           onPressed: _loading ? null : () => _loadPage(restart: true),
           child: const Text('Refresh recordings'),
@@ -216,8 +270,12 @@ class _CameraRecordingsScreenState extends State<CameraRecordingsScreen> {
         if (_message.isNotEmpty) Text(_message),
         Expanded(
           child: _rows.isEmpty && !_loading
-              ? const Center(
-                  child: Text('No verified recordings for this camera.'),
+              ? Center(
+                  child: Text(
+                    _selectedDay == null
+                        ? 'No verified recordings for this camera.'
+                        : 'No verified recordings for this camera on this day.',
+                  ),
                 )
               : ListView.builder(
                   itemCount: _rows.length + 1,

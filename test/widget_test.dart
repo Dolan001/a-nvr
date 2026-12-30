@@ -791,6 +791,46 @@ void main() {
     expect(find.byType(ListTile), findsNothing);
   });
 
+  testWidgets('recordings day filter stays scoped and resets its page', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    final requests = <Map<dynamic, dynamic>>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'listCameraSegments') {
+        requests.add(call.arguments as Map);
+        return <Map<String, Object?>>[];
+      }
+      return null;
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CameraRecordingsScreen(cameraId: cameraId, cameraName: 'Imou'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Filter by day'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    final filtered = requests.last;
+    expect(filtered['cameraId'], cameraId);
+    expect(filtered['limit'], 50);
+    expect(filtered['beforeId'], isNull);
+    final day = DateTime.now();
+    expect(
+      filtered['fromUtc'],
+      DateTime(day.year, day.month, day.day).millisecondsSinceEpoch,
+    );
+    expect(
+      filtered['toUtc'],
+      DateTime(day.year, day.month, day.day + 1).millisecondsSinceEpoch,
+    );
+    await tester.tap(find.text('All dates'));
+    await tester.pumpAndSettle();
+    expect(requests.last, {'cameraId': cameraId, 'limit': 50});
+  });
+
   testWidgets('coverage gaps page stays scoped to its camera', (tester) async {
     const cameraId = '123e4567-e89b-12d3-a456-426614174000';
     const gapId = '123e4567-e89b-12d3-a456-426614174002';

@@ -525,16 +525,24 @@ class MainActivity : FlutterActivity() {
                         val limit = (args?.get("limit") as? Number)?.toInt() ?: 50
                         val beforeStartUtc = (args?.get("beforeStartUtc") as? Number)?.toLong()
                         val beforeId = args?.get("beforeId") as? String
+                        val fromUtc = (args?.get("fromUtc") as? Number)?.toLong()
+                        val toUtc = (args?.get("toUtc") as? Number)?.toLong()
                         if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
                             limit !in 1..100 || (beforeStartUtc == null) != (beforeId == null) ||
-                            (beforeId != null && !CameraSecretEnvelope.isValidCameraId(beforeId))) {
+                            (beforeId != null && !CameraSecretEnvelope.isValidCameraId(beforeId)) ||
+                            (fromUtc == null) != (toUtc == null) ||
+                            (fromUtc != null && (fromUtc < 0 || toUtc!! <= fromUtc))) {
                             result.error("INVALID_INPUT", "Select one camera and a valid page cursor.", null)
                             return@setMethodCallHandler
                         }
                         Thread({
                             val rows = try {
-                                ANvrDatabase.get(applicationContext).recorder()
-                                    .readySegmentsPage(cameraId, beforeStartUtc, beforeId, limit)
+                                val dao = ANvrDatabase.get(applicationContext).recorder()
+                                val page = if (fromUtc == null || toUtc == null)
+                                    dao.readySegmentsPage(cameraId, beforeStartUtc, beforeId, limit)
+                                else dao.readySegmentsInWindow(cameraId, fromUtc, toUtc,
+                                    beforeStartUtc, beforeId, limit)
+                                page
                                     .map { row -> mapOf(
                                         "segmentId" to row.id,
                                         "startUtc" to row.startUtc,
