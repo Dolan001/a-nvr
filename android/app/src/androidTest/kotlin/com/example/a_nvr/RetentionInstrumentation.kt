@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.os.Bundle
 import androidx.room.Room
 import java.io.File
+import java.io.ByteArrayOutputStream
 import java.util.UUID
 
 /** Device-only synthetic retention checks. Uses a private scratch root and in-memory Room. */
@@ -123,6 +124,17 @@ class RetentionInstrumentation : Instrumentation() {
             check(RetentionCoordinator.enforce(pinCamera, root, dao,
                 quota - 150, null) { false })
             check(dao.segment(pinCamera, protectedByAction.id)?.state == "DELETED")
+
+            val exportCamera = UUID.randomUUID().toString()
+            val exported = addSyntheticSegment(root, dao, exportCamera, 1, false)
+            val copy = ByteArrayOutputStream()
+            check(RecordingExportCopier.copy(File(root, exported.relativePath),
+                copy, exported.byteSize) { false })
+            check(copy.toByteArray().contentEquals(ByteArray(100) { 0x5a.toByte() }))
+            check(!RecordingExportCopier.copy(File(root, exported.relativePath),
+                ByteArrayOutputStream(), exported.byteSize + 1) { false })
+            check(!RecordingExportCopier.copy(File(root, exported.relativePath),
+                ByteArrayOutputStream(), exported.byteSize) { true })
         } finally {
             database.close()
             root.deleteRecursively()

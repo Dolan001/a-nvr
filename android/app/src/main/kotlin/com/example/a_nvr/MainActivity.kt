@@ -418,6 +418,36 @@ class MainActivity : FlutterActivity() {
                             }
                         }, "a-nvr-camera-segment-delete").start()
                     }
+                    "exportContinuousSegment" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val segmentId = args?.get("segmentId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            !CameraSecretEnvelope.isValidCameraId(segmentId)) {
+                            result.error("INVALID_INPUT", "Select one camera recording.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val ready = try {
+                                ANvrDatabase.get(applicationContext).recorder()
+                                    .segment(cameraId, segmentId)?.state in
+                                    setOf("READY", "RECOVERED")
+                            } catch (_: Exception) { false }
+                            runOnUiThread {
+                                if (!ready) result.error("NO_READY_SEGMENT",
+                                    "Recording is unavailable for this camera.", null)
+                                else try {
+                                    startActivity(Intent(this, ContinuousExportActivity::class.java)
+                                        .putExtra(ContinuousExportActivity.CAMERA_ID, cameraId)
+                                        .putExtra(ContinuousExportActivity.SEGMENT_ID, segmentId))
+                                    result.success("OPENED")
+                                } catch (_: RuntimeException) {
+                                    result.error("EXPORT_UNAVAILABLE",
+                                        "Document picker could not open.", null)
+                                }
+                            }
+                        }, "a-nvr-camera-segment-export").start()
+                    }
                     "playContinuousSegment" -> {
                         val args = call.arguments as? Map<*, *>
                         val cameraId = args?.get("cameraId") as? String ?: ""

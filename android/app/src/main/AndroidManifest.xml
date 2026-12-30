@@ -54,6 +54,9 @@
             android:name=".ContinuousPlaybackActivity"
             android:exported="false"/>
         <activity
+            android:name=".ContinuousExportActivity"
+            android:exported="false"/>
+        <activity
             android:name=".PhaseZeroLiveActivity"
             android:exported="false"/>
         <!-- Don't delete the meta-data below.

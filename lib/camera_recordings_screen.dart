@@ -175,6 +175,22 @@ class _CameraRecordingsScreenState extends State<CameraRecordingsScreen> {
     }
   }
 
+  Future<void> _export(_RecordingRow row) async {
+    try {
+      await _channel
+          .invokeMethod<String>('exportContinuousSegment', {
+            'cameraId': widget.cameraId,
+            'segmentId': row.id,
+          })
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Recording export could not be opened.')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text('${widget.cameraName} recordings')),
@@ -226,6 +242,7 @@ class _CameraRecordingsScreenState extends State<CameraRecordingsScreen> {
                         onSelected: (action) {
                           if (action == 'pin') _setPinned(row);
                           if (action == 'delete') _delete(row);
+                          if (action == 'export') _export(row);
                         },
                         itemBuilder: (_) => [
                           PopupMenuItem(
@@ -239,6 +256,10 @@ class _CameraRecordingsScreenState extends State<CameraRecordingsScreen> {
                               value: 'delete',
                               child: Text('Delete recording'),
                             ),
+                          const PopupMenuItem(
+                            value: 'export',
+                            child: Text('Export recording'),
+                          ),
                         ],
                       ),
                       onTap: () => _play(row.id),

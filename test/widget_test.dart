@@ -691,6 +691,7 @@ void main() {
     Map<dynamic, dynamic>? played;
     Map<dynamic, dynamic>? protected;
     Map<dynamic, dynamic>? deleted;
+    Map<dynamic, dynamic>? exported;
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'listCameraSegments') {
         listed = call.arguments as Map;
@@ -717,6 +718,10 @@ void main() {
         deleted = call.arguments as Map;
         return 'DELETED';
       }
+      if (call.method == 'exportContinuousSegment') {
+        exported = call.arguments as Map;
+        return 'OPENED';
+      }
       return null;
     });
     await tester.pumpWidget(
@@ -733,6 +738,11 @@ void main() {
     await tester.tap(find.byType(ListTile).first);
     await tester.pumpAndSettle();
     expect(played, {'cameraId': cameraId, 'segmentId': segmentId});
+    await tester.tap(find.byTooltip('Recording actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Export recording'));
+    await tester.pumpAndSettle();
+    expect(exported, {'cameraId': cameraId, 'segmentId': segmentId});
     await tester.tap(find.byTooltip('Recording actions'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pin recording'));
