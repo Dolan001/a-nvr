@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'camera_recordings_screen.dart';
+
 void main() => runApp(const ANvrApp());
 
 class ANvrApp extends StatelessWidget {
@@ -55,6 +57,9 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   List<({String cameraId, String name})> _savedCameras = [];
   final Map<String, String> _continuousStates = {};
   final Map<String, int> _readySegmentCounts = {};
+  final Map<String, int> _contiguousRotationCounts = {};
+  final Map<String, int> _sourceDiscontinuityCounts = {};
+  final Map<String, int> _largestBoundaryDeltaMs = {};
   final Map<String, String> _continuousFeedback = {};
   int _cameraListGeneration = 0;
   List<({String host, int port, String source})> _candidates = [];
@@ -162,17 +167,32 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
         'STORAGE_LOW',
         'RTSP_OPEN_FAILED',
         'SHORT_CAPTURE',
+        'SOURCE_INTERRUPTED',
         'SESSION_QUOTA_REACHED',
         'STORAGE_QUOTA_BLOCKED',
       };
       final reported = status?['state'];
       final count = status?['readySegments'];
+      final rotations = status?['contiguousRotations'];
+      final discontinuities = status?['sourceDiscontinuities'];
+      final boundaryDeltaUs = status?['largestBoundaryDeltaUs'];
       setState(() {
         _continuousStates[cameraId] =
             reported is String && allowed.contains(reported)
             ? reported
             : 'UNAVAILABLE';
         _readySegmentCounts[cameraId] = count is int && count >= 0 ? count : 0;
+        _contiguousRotationCounts[cameraId] = rotations is int && rotations >= 0
+            ? rotations
+            : 0;
+        _sourceDiscontinuityCounts[cameraId] =
+            discontinuities is int && discontinuities >= 0
+            ? discontinuities
+            : 0;
+        _largestBoundaryDeltaMs[cameraId] =
+            boundaryDeltaUs is int && boundaryDeltaUs >= 0
+            ? boundaryDeltaUs ~/ 1000
+            : 0;
       });
       if (announce) {
         final message =
@@ -1074,9 +1094,18 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               '${_continuousStates[camera.cameraId] ?? 'LOADING'}; '
               'verified segments: ${_readySegmentCounts[camera.cameraId] ?? 0}',
             ),
+            Text(
+              'Same-session rotations: '
+              '${_contiguousRotationCounts[camera.cameraId] ?? 0}; '
+              'source discontinuities: '
+              '${_sourceDiscontinuityCounts[camera.cameraId] ?? 0}; '
+              'largest source DTS step: '
+              '${_largestBoundaryDeltaMs[camera.cameraId] ?? 0} ms',
+            ),
             const Text(
-              'Early continuous test: 30-second RTSP reopen segments, '
-              'explicit gaps, 1 GiB rolling quota. Long-run reliability is unverified.',
+              'Experimental continuous test: one RTSP session with 30-second '
+              'keyframe-aligned segments, explicit outage gaps, and a 1 GiB '
+              'rolling quota. Rotation and long-run reliability need device verification.',
             ),
             OutlinedButton(
               onPressed: () => _startContinuous(camera.cameraId),
@@ -1094,6 +1123,17 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             TextButton(
               onPressed: () => _playNewestContinuous(camera.cameraId),
               child: Text('Play newest verified ${camera.name} segment'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => CameraRecordingsScreen(
+                    cameraId: camera.cameraId,
+                    cameraName: camera.name,
+                  ),
+                ),
+              ),
+              child: Text('Browse ${camera.name} recordings'),
             ),
             if (_continuousFeedback[camera.cameraId]?.isNotEmpty == true)
               Text(_continuousFeedback[camera.cameraId]!),

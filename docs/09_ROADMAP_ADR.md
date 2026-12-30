@@ -64,3 +64,14 @@ Accepted owner instruction: manual phone hotspot moves to future development; ex
 
 ## ADR-025 — proceed with Imou continuous foundation while physical gates remain blocked
 The owner explicitly directed implementation of Imou continuous NVR features before all Phase 0 gates can pass. Work may start on Phase 1/2 foundations that do not assert unsupported camera capabilities. Phase 0 remains BLOCKED, not waived: Imou camera-native events have no verified local endpoint, Meari local media access is deferred, dual-camera evidence is missing, and long physical reliability gates remain. Keep event/two-camera requirements for a later release decision and do not label a continuous-only build as the full P0 product or production ready. Maintain separate status for component tests, integration and release gates.
+
+## ADR-026 — Imou-first full feature implementation (30 December 2026)
+The owner directed completion of all implementable Imou features before retrying
+Meari local access. This supersedes the earlier implementation order, not the
+two-camera release requirement. Build and test single-camera recording, media
+library, image capture, storage policy and UI on the verified Imou path. Keep
+camera-native event mode unavailable until a real local event endpoint and
+transition are proven; do not infer events from RTSP or OmniNVR notifications.
+Meari and dual-camera gates stay BLOCKED/NOT RUN until the owner resumes them.
+The owner deferred 24h/72h and large real-storage testing to later; those tests
+remain NOT RUN and no production reliability claim follows from short runs.

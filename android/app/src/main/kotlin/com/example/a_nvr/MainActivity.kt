@@ -211,8 +211,15 @@ class MainActivity : FlutterActivity() {
                                     else if (!running && saved?.state in setOf("CONNECTING",
                                         "WRITING_UNVERIFIED", "RECONNECT_WAIT", "RECORDING", "STOPPING"))
                                     "INTERRUPTED" else saved?.state ?: "IDLE"
+                                val latestSessionId = dao.latestSession(cameraId)?.id
                                 mapOf("state" to state, "active" to running,
-                                    "readySegments" to dao.readyCount(cameraId))
+                                    "readySegments" to dao.readyCount(cameraId),
+                                    "contiguousRotations" to (latestSessionId?.let {
+                                        dao.contiguousBoundaries(cameraId, it) } ?: 0),
+                                    "sourceDiscontinuities" to (latestSessionId?.let {
+                                        dao.discontinuousBoundaries(cameraId, it) } ?: 0),
+                                    "largestBoundaryDeltaUs" to (latestSessionId?.let {
+                                        dao.largestBoundaryDeltaUs(cameraId, it) } ?: 0L))
                             } catch (_: Exception) { null }
                             runOnUiThread {
                                 if (status == null) result.error("STORAGE_ERROR",
@@ -245,6 +252,68 @@ class MainActivity : FlutterActivity() {
                                 }
                             }
                         }, "a-nvr-ready-segment-playback").start()
+                    }
+                    "listCameraSegments" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val limit = (args?.get("limit") as? Number)?.toInt() ?: 50
+                        val beforeStartUtc = (args?.get("beforeStartUtc") as? Number)?.toLong()
+                        val beforeId = args?.get("beforeId") as? String
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            limit !in 1..100 || (beforeStartUtc == null) != (beforeId == null) ||
+                            (beforeId != null && !CameraSecretEnvelope.isValidCameraId(beforeId))) {
+                            result.error("INVALID_INPUT", "Select one camera and a valid page cursor.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val rows = try {
+                                ANvrDatabase.get(applicationContext).recorder()
+                                    .readySegmentsPage(cameraId, beforeStartUtc, beforeId, limit)
+                                    .map { row -> mapOf(
+                                        "segmentId" to row.id,
+                                        "startUtc" to row.startUtc,
+                                        "endUtc" to row.endUtc,
+                                        "durationMs" to row.durationMs,
+                                        "byteSize" to row.byteSize,
+                                        "state" to row.state,
+                                        "origin" to row.origin) }
+                            } catch (_: Exception) { null }
+                            runOnUiThread {
+                                if (rows == null) result.error("STORAGE_ERROR",
+                                    "Recordings are unavailable.", null)
+                                else result.success(rows)
+                            }
+                        }, "a-nvr-camera-segment-page").start()
+                    }
+                    "playContinuousSegment" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val segmentId = args?.get("segmentId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            !CameraSecretEnvelope.isValidCameraId(segmentId)) {
+                            result.error("INVALID_INPUT", "Select a recording from one camera.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val ready = try {
+                                ANvrDatabase.get(applicationContext).recorder()
+                                    .segment(cameraId, segmentId)?.state in
+                                    setOf("READY", "RECOVERED")
+                            } catch (_: Exception) { false }
+                            runOnUiThread {
+                                if (!ready) result.error("NO_READY_SEGMENT",
+                                    "Recording is unavailable for this camera.", null)
+                                else try {
+                                    startActivity(Intent(this, ContinuousPlaybackActivity::class.java)
+                                        .putExtra(ContinuousPlaybackActivity.CAMERA_ID, cameraId)
+                                        .putExtra(ContinuousPlaybackActivity.SEGMENT_ID, segmentId))
+                                    result.success("OPENED")
+                                } catch (_: RuntimeException) {
+                                    result.error("PLAYBACK_FAILED",
+                                        "Recording playback could not open.", null)
+                                }
+                            }
+                        }, "a-nvr-camera-segment-playback").start()
                     }
                     "getPhaseZeroEnvironment" -> result.success(mapOf(
                         "androidApi" to Build.VERSION.SDK_INT,

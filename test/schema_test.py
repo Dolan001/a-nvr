@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 schema = json.loads(
-    Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/3.json").read_text()
+    Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/4.json").read_text()
 )
 previous = json.loads(
     Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/1.json").read_text()
@@ -15,7 +15,11 @@ intermediate = json.loads(
     Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/2.json").read_text()
 )
 assert intermediate["database"]["version"] == 2
-assert schema["database"]["version"] == 3
+prior_recording = json.loads(
+    Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/3.json").read_text()
+)
+assert prior_recording["database"]["version"] == 3
+assert schema["database"]["version"] == 4
 entities = {item["tableName"]: item for item in schema["database"]["entities"]}
 camera = entities["camera"]
 assert camera["createSql"] == previous["database"]["entities"][0]["createSql"]
@@ -33,3 +37,7 @@ segment_columns = {field["columnName"] for field in segment["fields"]}
 assert {"cameraId", "sessionId", "relativePath", "state", "pinned", "startUtc", "endUtc"} <= segment_columns
 assert {"origin", "captureTimeCertainty"} <= segment_columns
 assert "password" not in {column.lower() for column in segment_columns}
+boundary = entities["recording_boundary"]
+boundary_columns = {field["columnName"] for field in boundary["fields"]}
+assert {"cameraId", "sessionId", "previousSegmentId", "nextSegmentId",
+        "sourceDtsDeltaUs", "decision"} <= boundary_columns

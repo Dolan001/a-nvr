@@ -21,10 +21,12 @@ import java.net.Inet4Address
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
+import kotlin.math.min
+import kotlin.random.Random
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-/** Early single-camera continuous worker. Every reopened RTSP segment has an explicit gap. */
+/** Early single-camera continuous worker with one RTSP session across keyframe rotations. */
 internal class ContinuousRecordingService : Service() {
     companion object {
         const val START = "com.example.a_nvr.CONTINUOUS_START"
@@ -84,8 +86,14 @@ internal class ContinuousRecordingService : Service() {
         val sessionId = UUID.randomUUID().toString()
         val startedUtc = System.currentTimeMillis()
         var lastDurableEndUtc: Long? = null
+        var lastSourceDtsUs: Long? = null
+        var lastPublishedSegmentId: String? = null
+        var gapPending = true
         var finalCode = "FAILED"
         var secretBytes: ByteArray? = null
+        val wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "A-NVR:continuous")
+            .apply { setReferenceCounted(false) }
         try {
             val camera = database.cameras().find(cameraId)
                 ?: throw RecorderFailure("CAMERA_NOT_FOUND")
@@ -126,36 +134,71 @@ internal class ContinuousRecordingService : Service() {
             }
             var failureCount = 0
             while (!stopRequested.get()) {
+                wakeLock.acquire(120_000L)
                 if (!RetentionCoordinator.enforce(cameraId, filesDir, dao,
                         MAX_OWNED_BYTES, null, stopRequested::get)) {
                     if (stopRequested.get()) break
                     throw RecorderFailure("STORAGE_QUOTA_BLOCKED")
                 }
                 val segment = try {
-                    writeOneSegment(cameraId, sessionId, camera.host, camera.port,
-                        camera.path, camera.username, password, lastDurableEndUtc)
+                    if (handle == 0L) {
+                        val localAddress = wifiLocalAddress()
+                            ?: throw RecorderFailure("NO_WIFI_ROUTE")
+                        val url = "rtsp://${android.net.Uri.encode(camera.username)}:" +
+                            "${android.net.Uri.encode(password)}@${camera.host}:${camera.port}${camera.path}"
+                        synchronized(handleLock) { handle = ContinuousNativeWriter.create() }
+                        val opened = ContinuousNativeWriter.open(handle, url, localAddress)
+                        if (opened != 0) throw RecorderFailure(
+                            if (opened == -3) "UNSUPPORTED_CODEC" else "RTSP_OPEN_FAILED")
+                    }
+                    writeOneSegment(cameraId, sessionId, lastDurableEndUtc)
                 } catch (failure: RecorderFailure) {
+                    closeNative()
+                    gapPending = true
+                    lastSourceDtsUs = null
                     if (stopRequested.get()) break
                     if (failure.code in setOf("STORAGE_LOW", "VALIDATION_FAILED",
                             "UNSUPPORTED_CODEC", "NATIVE_UNAVAILABLE", "FINALIZE_FAILED",
                             "DB_STATE_FAILED")) throw failure
-                    failureCount++
+                    failureCount = min(failureCount + 1, 6)
                     dao.checkpoint(cameraId, "RECONNECT_WAIT", System.currentTimeMillis(),
                         lastDurableEndUtc, failure.code, System.currentTimeMillis())
-                    if (failureCount >= 3) throw failure
-                    val delayMs = (1L shl (failureCount - 1)) * 1000L
+                    val delayMs = min(30_000L, (1L shl (failureCount - 1)) * 1000L) +
+                        Random.nextLong(0, 501)
                     try { Thread.sleep(delayMs) } catch (_: InterruptedException) { }
                     continue
                 }
                 failureCount = 0
                 val previousEnd = lastDurableEndUtc ?: startedUtc
-                if (segment.startUtc > previousEnd) {
+                val priorDts = lastSourceDtsUs ?: Long.MIN_VALUE
+                val sourceDiscontinuity = !gapPending && priorDts != Long.MIN_VALUE &&
+                    segment.firstSourceDtsUs != Long.MIN_VALUE &&
+                    segment.firstSourceDtsUs - priorDts > 500_000L
+                if (ContinuousBoundaryPolicy.hasGap(gapPending, previousEnd,
+                        segment.startUtc, priorDts, segment.firstSourceDtsUs)) {
                     dao.insertGap(RecordingGapEntity(UUID.randomUUID().toString(), cameraId,
                         sessionId, previousEnd, segment.startUtc,
-                        if (lastDurableEndUtc == null) "CONNECTING" else "SEGMENT_REOPEN",
-                        "RECEIPT_TIME"))
+                        if (lastDurableEndUtc == null) "CONNECTING" else
+                            if (gapPending) "RECONNECT" else "SOURCE_DISCONTINUITY",
+                        if (sourceDiscontinuity) "SOURCE_DTS" else "RECEIPT_TIME"))
                 }
+                if (!gapPending && lastPublishedSegmentId != null) {
+                    val delta = if (priorDts == Long.MIN_VALUE ||
+                        segment.firstSourceDtsUs == Long.MIN_VALUE) null
+                        else segment.firstSourceDtsUs - priorDts
+                    dao.insertBoundary(RecordingBoundaryEntity(UUID.randomUUID().toString(),
+                        cameraId, sessionId, lastPublishedSegmentId, segment.id, delta,
+                        if (delta == null) "UNVERIFIED" else
+                            if (sourceDiscontinuity) "DISCONTINUITY" else "CONTIGUOUS",
+                        System.currentTimeMillis()))
+                }
+                gapPending = segment.nativeResult == 2 || segment.nativeResult == 3
+                if (gapPending) closeNative()
+                lastSourceDtsUs = if (gapPending ||
+                    segment.lastSourceDtsUs == Long.MIN_VALUE) null
+                    else segment.lastSourceDtsUs
                 lastDurableEndUtc = segment.endUtc
+                lastPublishedSegmentId = segment.id
                 dao.checkpoint(cameraId, "RECORDING", System.currentTimeMillis(),
                     lastDurableEndUtc, null, System.currentTimeMillis())
                 if (!stopRequested.get() &&
@@ -174,14 +217,18 @@ internal class ContinuousRecordingService : Service() {
             finalCode = "FAILED"
         } finally {
             secretBytes?.fill(0)
+            closeNative()
+            if (wakeLock.isHeld) wakeLock.release()
             try {
                 database.runInTransaction {
                     val now = System.currentTimeMillis()
                     val gapStart = lastDurableEndUtc ?: startedUtc
-                    if (finalCode != "STOPPED" && now > gapStart &&
+                    if ((finalCode != "STOPPED" || gapPending) && now > gapStart &&
                         dao.session(cameraId, sessionId) != null) {
                         dao.insertGap(RecordingGapEntity(UUID.randomUUID().toString(), cameraId,
-                            sessionId, gapStart, now, finalCode, "RECEIPT_TIME"))
+                            sessionId, gapStart, now,
+                            if (finalCode == "STOPPED") "STOPPED_DURING_OUTAGE" else finalCode,
+                            "RECEIPT_TIME"))
                     }
                     if (dao.session(cameraId, sessionId) != null)
                         dao.finishSession(cameraId, sessionId, finalCode, now, now,
@@ -197,12 +244,11 @@ internal class ContinuousRecordingService : Service() {
         }
     }
 
-    private data class Published(val id: String, val startUtc: Long, val endUtc: Long)
+    private data class Published(val id: String, val startUtc: Long, val endUtc: Long,
+        val firstSourceDtsUs: Long, val lastSourceDtsUs: Long, val nativeResult: Int)
 
-    private fun writeOneSegment(cameraId: String, sessionId: String, host: String,
-        port: Int, path: String, username: String, password: String,
+    private fun writeOneSegment(cameraId: String, sessionId: String,
         lastDurableEndUtc: Long?): Published {
-        val localAddress = wifiLocalAddress() ?: throw RecorderFailure("NO_WIFI_ROUTE")
         val root = File(filesDir, "media/v1/$cameraId/video")
         val now = java.time.Instant.now().atZone(java.time.ZoneOffset.UTC)
         val directory = File(root, "%04d/%02d/%02d".format(java.util.Locale.ROOT,
@@ -221,35 +267,20 @@ internal class ContinuousRecordingService : Service() {
             System.currentTimeMillis(), null))
         dao.checkpoint(cameraId, "WRITING_UNVERIFIED", System.currentTimeMillis(),
             lastDurableEndUtc, null, System.currentTimeMillis())
-        val url = "rtsp://${android.net.Uri.encode(username)}:" +
-            "${android.net.Uri.encode(password)}@$host:$port$path"
-        val power = getSystemService(PowerManager::class.java)
-        val wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "A-NVR:continuous")
         var nativeResult = -1
         var stats: LongArray? = null
         try {
-            wakeLock.acquire(90_000L)
-            synchronized(handleLock) { handle = NativeWriter.create() }
             if (!stopRequested.get()) {
-                nativeResult = NativeWriter.run(handle, url, localAddress, part.absolutePath, 30)
-                stats = NativeWriter.stats(handle)
+                nativeResult = ContinuousNativeWriter.writeSegment(handle, part.absolutePath, 30)
+                stats = ContinuousNativeWriter.stats(handle)
             }
         } catch (_: UnsatisfiedLinkError) {
             dao.quarantine(cameraId, id, if (part.isFile) part.length() else 0,
                 "NATIVE_UNAVAILABLE")
             throw RecorderFailure("NATIVE_UNAVAILABLE")
         } catch (_: Exception) { }
-        finally {
-            synchronized(handleLock) {
-                if (handle != 0L) {
-                    NativeWriter.destroy(handle)
-                    handle = 0L
-                }
-            }
-            if (wakeLock.isHeld) wakeLock.release()
-        }
         val bytes = if (part.isFile) part.length() else 0L
-        if (!SegmentEvidencePolicy.plausibleThirtySecondSegment(nativeResult, stats, bytes) ||
+        if (!SegmentEvidencePolicy.plausibleContinuousSegment(nativeResult, stats, bytes) ||
             !SegmentFirstFrameValidator.check(part)) {
             dao.quarantine(cameraId, id, bytes, "VALIDATION_FAILED")
             throw RecorderFailure(when (nativeResult) {
@@ -257,6 +288,7 @@ internal class ContinuousRecordingService : Service() {
                 -6 -> "RTSP_OPEN_FAILED"
                 -9 -> "SHORT_CAPTURE"
                 -11 -> "STORAGE_LOW"
+                3 -> "SOURCE_INTERRUPTED"
                 else -> "VALIDATION_FAILED"
             })
         }
@@ -275,7 +307,16 @@ internal class ContinuousRecordingService : Service() {
             dao.quarantine(cameraId, id, bytes, "FINALIZE_FAILED")
             throw RecorderFailure("FINALIZE_FAILED")
         }
-        return Published(id, startUtc, endUtc)
+        return Published(id, startUtc, endUtc, evidence[4], evidence[5], nativeResult)
+    }
+
+    private fun closeNative() {
+        synchronized(handleLock) {
+            if (handle != 0L) {
+                ContinuousNativeWriter.destroy(handle)
+                handle = 0L
+            }
+        }
     }
 
     private fun wifiLocalAddress(): String? {
@@ -298,7 +339,9 @@ internal class ContinuousRecordingService : Service() {
                 ANvrDatabase.get(applicationContext).recorder().updateIntent(cameraId, false,
                     "STOPPING", null, null, System.currentTimeMillis())
             } catch (_: Exception) { }
-            synchronized(handleLock) { if (handle != 0L) NativeWriter.cancel(handle) }
+            synchronized(handleLock) {
+                if (handle != 0L) ContinuousNativeWriter.cancel(handle)
+            }
             worker?.interrupt()
         }, "a-nvr-continuous-stop").start()
         else stopSelf()
@@ -322,7 +365,9 @@ internal class ContinuousRecordingService : Service() {
 
     override fun onDestroy() {
         stopRequested.set(true)
-        synchronized(handleLock) { if (handle != 0L) NativeWriter.cancel(handle) }
+        synchronized(handleLock) {
+            if (handle != 0L) ContinuousNativeWriter.cancel(handle)
+        }
         worker?.interrupt()
         super.onDestroy()
     }

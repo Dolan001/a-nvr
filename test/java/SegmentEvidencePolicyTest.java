@@ -16,5 +16,16 @@ public final class SegmentEvidencePolicyTest {
         reject(0, new long[] {valid[1], valid[0], valid[2], 500}, 8_000_000);
         reject(0, new long[] {valid[0], valid[1], valid[2], 0}, 8_000_000);
         reject(0, new long[] {valid[0], valid[1], valid[2]}, 8_000_000);
+        long[] rotated = {valid[0], valid[1], valid[2], 500, 0, 29_000_000};
+        if (!SegmentEvidencePolicy.plausibleContinuousSegment(0, rotated, 8_000_000))
+            throw new AssertionError("Continuous rotation rejected");
+        if (!SegmentEvidencePolicy.plausibleContinuousSegment(1,
+                new long[] {valid[0], valid[0] + 2_000, 1_500_000, 30, 0, 1_500_000},
+                100_000)) throw new AssertionError("Valid stopped tail rejected");
+        if (SegmentEvidencePolicy.plausibleContinuousSegment(0,
+                new long[] {valid[0], valid[0] + 2_000, 1_500_000, 30, 0, 1_500_000},
+                100_000)) throw new AssertionError("Short rotation accepted");
+        if (SegmentEvidencePolicy.plausibleContinuousSegment(-7, rotated, 8_000_000))
+            throw new AssertionError("Failed native write accepted");
     }
 }

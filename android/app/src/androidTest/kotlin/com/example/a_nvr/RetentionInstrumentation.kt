@@ -39,6 +39,11 @@ class RetentionInstrumentation : Instrumentation() {
             val pinned = addSyntheticSegment(root, dao, cameraId, 2, true)
             val leased = addSyntheticSegment(root, dao, cameraId, 3, false)
             val newest = addSyntheticSegment(root, dao, cameraId, 4, false)
+            val firstPage = dao.readySegmentsPage(cameraId, null, null, 2)
+            check(firstPage.map { it.id } == listOf(newest.id, leased.id))
+            val secondPage = dao.readySegmentsPage(cameraId,
+                firstPage.last().startUtc, firstPage.last().id, 2)
+            check(secondPage.map { it.id } == listOf(pinned.id, oldest.id))
             val quota = 64L * 1024 * 1024 + 150
             MediaLeaseRegistry.acquire(leased.id)
             try {

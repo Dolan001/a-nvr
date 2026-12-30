@@ -26,6 +26,10 @@ internal interface RecorderDao {
     @Query("SELECT * FROM recording_session WHERE cameraId = :cameraId AND id = :sessionId LIMIT 1")
     fun session(cameraId: String, sessionId: String): RecordingSessionEntity?
 
+    @Query("SELECT * FROM recording_session WHERE cameraId = :cameraId " +
+        "ORDER BY startedUtc DESC, id DESC LIMIT 1")
+    fun latestSession(cameraId: String): RecordingSessionEntity?
+
     @Query("UPDATE recording_session SET state = :state, endedUtc = :endedUtc, " +
         "lastCheckpointUtc = :checkpointUtc, lastDurableEndUtc = :durableEndUtc, " +
         "errorCode = :errorCode WHERE cameraId = :cameraId AND id = :sessionId")
@@ -42,6 +46,14 @@ internal interface RecorderDao {
         "AND state IN ('READY', 'RECOVERED') " +
         "ORDER BY startUtc DESC, id DESC LIMIT 1")
     fun newestReadySegment(cameraId: String): RecordingSegmentEntity?
+
+    @Query("SELECT * FROM recording_segment WHERE cameraId = :cameraId " +
+        "AND state IN ('READY', 'RECOVERED') AND " +
+        "(:beforeStartUtc IS NULL OR startUtc < :beforeStartUtc OR " +
+        "(startUtc = :beforeStartUtc AND id < :beforeId)) " +
+        "ORDER BY startUtc DESC, id DESC LIMIT :limit")
+    fun readySegmentsPage(cameraId: String, beforeStartUtc: Long?,
+        beforeId: String?, limit: Int): List<RecordingSegmentEntity>
 
     @Query("UPDATE recording_segment SET state = 'FINALIZING', startUtc = :startUtc, endUtc = :endUtc, " +
         "durationMs = :durationMs, byteSize = :byteSize WHERE cameraId = :cameraId " +
@@ -101,6 +113,21 @@ internal interface RecorderDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     fun insertGap(gap: RecordingGapEntity)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    fun insertBoundary(boundary: RecordingBoundaryEntity)
+
+    @Query("SELECT COUNT(*) FROM recording_boundary WHERE cameraId = :cameraId " +
+        "AND sessionId = :sessionId AND decision = 'CONTIGUOUS'")
+    fun contiguousBoundaries(cameraId: String, sessionId: String): Int
+
+    @Query("SELECT COUNT(*) FROM recording_boundary WHERE cameraId = :cameraId " +
+        "AND sessionId = :sessionId AND decision = 'DISCONTINUITY'")
+    fun discontinuousBoundaries(cameraId: String, sessionId: String): Int
+
+    @Query("SELECT MAX(sourceDtsDeltaUs) FROM recording_boundary WHERE " +
+        "cameraId = :cameraId AND sessionId = :sessionId AND sourceDtsDeltaUs >= 0")
+    fun largestBoundaryDeltaUs(cameraId: String, sessionId: String): Long?
 
     @Query("SELECT * FROM recording_gap WHERE cameraId = :cameraId AND sessionId = :sessionId " +
         "AND endUtc IS NULL ORDER BY startUtc DESC LIMIT 1")

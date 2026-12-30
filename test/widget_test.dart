@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:a_nvr/main.dart';
+import 'package:a_nvr/camera_recordings_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -544,6 +545,9 @@ void main() {
           'state': state,
           'active': state == 'WRITING_UNVERIFIED',
           'readySegments': 0,
+          'contiguousRotations': 2,
+          'sourceDiscontinuities': 0,
+          'largestBoundaryDeltaUs': 33333,
         };
       }
       if (call.method == 'startContinuousRecording') {
@@ -582,6 +586,15 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.textContaining('WRITING_UNVERIFIED'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('Same-session rotations: 2'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(
+      find.textContaining('largest source DTS step: 33 ms'),
+      findsOneWidget,
+    );
     await tester.scrollUntilVisible(
       find.text('Stop Imou Ranger 2 continuous test'),
       120,
@@ -664,6 +677,48 @@ void main() {
     await tester.pump(const Duration(seconds: 9));
     await tester.pump();
     expect(find.text('Recording status timed out.'), findsWidgets);
+  });
+
+  testWidgets('recordings library pages and plays only the selected camera', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    const segmentId = '123e4567-e89b-12d3-a456-426614174001';
+    Map<dynamic, dynamic>? listed;
+    Map<dynamic, dynamic>? played;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'listCameraSegments') {
+        listed = call.arguments as Map;
+        return <Map<String, Object?>>[
+          {
+            'segmentId': segmentId,
+            'startUtc': 1800000000000,
+            'durationMs': 31000,
+            'byteSize': 102400,
+            'state': 'READY',
+          },
+        ];
+      }
+      if (call.method == 'playContinuousSegment') {
+        played = call.arguments as Map;
+        return 'OPENED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CameraRecordingsScreen(
+          cameraId: cameraId,
+          cameraName: 'Imou Ranger 2',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(listed, {'cameraId': cameraId, 'limit': 50});
+    expect(find.textContaining('31 s'), findsOneWidget);
+    await tester.tap(find.byType(ListTile).first);
+    await tester.pumpAndSettle();
+    expect(played, {'cameraId': cameraId, 'segmentId': segmentId});
   });
 
   testWidgets('missing password after endpoint selection does not start', (

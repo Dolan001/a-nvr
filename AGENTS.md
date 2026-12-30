@@ -1,5 +1,13 @@
 # Agent instructions — A-NVR
 
+## Owner Imou-first implementation amendment (30 December 2026)
+Build the complete Imou path first, including continuous recording, UI, images,
+storage and camera-native events only where a real local event feed is verified.
+Meari connection and dual-camera physical tests are deferred until the Imou path
+is implemented. This changes implementation order, not the evidence required to
+claim Meari support or a full two-camera release. Long-duration soak and large
+real-storage tests are deferred by the owner; keep those gates NOT RUN.
+
 ## Owner transport scope amendment (29 December 2026)
 Read docs/18_WIFI_ONLY_SCOPE.md. The owner moved manual phone hotspot and its physical gates to future development. Existing Wi-Fi LAN with and without WAN remains P0. This supersedes only earlier manual-hotspot P0 priority statements below; retain reserved values and do not claim hotspot support. Other P0 camera, event, image, background and security gates remain.
 

@@ -8,9 +8,11 @@ import androidx.room.RoomDatabase
 
 /** Additive recording metadata; v1 camera rows survive the v1-to-v2 migration. */
 @Database(entities = [CameraEntity::class, RecorderIntentEntity::class,
-    RecordingSessionEntity::class, RecordingSegmentEntity::class, RecordingGapEntity::class],
-    version = 3, exportSchema = true, autoMigrations = [
-        AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)])
+    RecordingSessionEntity::class, RecordingSegmentEntity::class, RecordingGapEntity::class,
+    RecordingBoundaryEntity::class],
+    version = 4, exportSchema = true, autoMigrations = [
+        AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
+        AutoMigration(from = 3, to = 4)])
 internal abstract class ANvrDatabase : RoomDatabase() {
     abstract fun cameras(): CameraDao
     abstract fun recorder(): RecorderDao
