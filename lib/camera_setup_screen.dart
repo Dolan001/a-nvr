@@ -21,8 +21,14 @@ class CameraSetupScreen extends StatefulWidget {
 class _CameraSetupScreenState extends State<CameraSetupScreen> {
   static const _channel = MethodChannel('a_nvr/phase0');
   late final TextEditingController _name;
+  final _host = TextEditingController();
+  final _port = TextEditingController();
+  final _path = TextEditingController();
+  final _username = TextEditingController();
+  final _password = TextEditingController();
   late bool _enabled;
   bool _busy = false;
+  bool _connectionLoaded = false;
   String _message = '';
 
   @override
@@ -30,12 +36,79 @@ class _CameraSetupScreenState extends State<CameraSetupScreen> {
     super.initState();
     _name = TextEditingController(text: widget.cameraName);
     _enabled = widget.enabled;
+    _loadConnection();
   }
 
   @override
   void dispose() {
     _name.dispose();
+    _host.dispose();
+    _port.dispose();
+    _path.dispose();
+    _username.dispose();
+    _password.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadConnection() async {
+    try {
+      final raw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('getSavedCameraConnection', {
+            'cameraId': widget.cameraId,
+          })
+          .timeout(const Duration(seconds: 8));
+      if (!mounted ||
+          raw == null ||
+          raw['host'] is! String ||
+          raw['port'] is! int ||
+          raw['path'] is! String ||
+          raw['username'] is! String) {
+        return;
+      }
+      _host.text = raw['host'] as String;
+      _port.text = '${raw['port']}';
+      _path.text = raw['path'] as String;
+      _username.text = raw['username'] as String;
+      setState(() => _connectionLoaded = true);
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Connection details unavailable.');
+    }
+  }
+
+  Future<void> _saveConnection() async {
+    if (_busy || !_connectionLoaded) return;
+    setState(() {
+      _busy = true;
+      _message = 'Saving camera connection…';
+    });
+    try {
+      await _channel
+          .invokeMethod<String>('updateSavedCameraConnection', {
+            'cameraId': widget.cameraId,
+            'host': _host.text.trim(),
+            'port': int.tryParse(_port.text.trim()) ?? 0,
+            'path': _path.text.trim(),
+            'username': _username.text.trim(),
+            'password': _password.text,
+          })
+          .timeout(const Duration(seconds: 8));
+      if (mounted) {
+        setState(
+          () => _message =
+              'Camera connection saved. Test live view before recording.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _message =
+              'Connection could not be saved. Stop recording and check the fields.',
+        );
+      }
+    } finally {
+      _password.clear();
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _save() async {
@@ -98,7 +171,7 @@ class _CameraSetupScreenState extends State<CameraSetupScreen> {
     appBar: AppBar(title: Text('${widget.cameraName} setup')),
     body: Padding(
       padding: const EdgeInsets.all(16),
-      child: Column(
+      child: ListView(
         children: [
           TextField(
             controller: _name,
@@ -117,6 +190,47 @@ class _CameraSetupScreenState extends State<CameraSetupScreen> {
             onPressed: _busy ? null : _save,
             child: const Text('Save camera setup'),
           ),
+          const Divider(),
+          const Text('Local camera connection'),
+          if (!_connectionLoaded)
+            const Text('Connection details loading or unavailable.'),
+          if (_connectionLoaded) ...[
+            TextField(
+              controller: _host,
+              decoration: const InputDecoration(
+                labelText: 'Camera LAN IPv4 address',
+              ),
+            ),
+            TextField(
+              controller: _port,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'RTSP port'),
+            ),
+            TextField(
+              controller: _path,
+              decoration: const InputDecoration(labelText: 'RTSP path'),
+            ),
+            TextField(
+              controller: _username,
+              decoration: const InputDecoration(
+                labelText: 'Camera device username',
+              ),
+            ),
+            TextField(
+              controller: _password,
+              obscureText: true,
+              enableSuggestions: false,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: 'New camera device password',
+                helperText: 'Leave blank to keep the saved password.',
+              ),
+            ),
+            ElevatedButton(
+              onPressed: _busy ? null : _saveConnection,
+              child: const Text('Save camera connection'),
+            ),
+          ],
           if (_message.isNotEmpty) Text(_message),
         ],
       ),

@@ -59,7 +59,8 @@ class MainActivity : FlutterActivity() {
                             result.error("INVALID_INPUT", "Enter a valid local camera setup and device login.", null)
                             return@setMethodCallHandler
                         }
-                        if (PhaseZeroStatePolicy.isTransient(PhaseZeroRecordingService.reconciledState()) ||
+                        if (ContinuousRecordingService.cameraSetupUpdatePending.get() ||
+                            PhaseZeroStatePolicy.isTransient(PhaseZeroRecordingService.reconciledState()) ||
                             !cameraSaving.compareAndSet(false, true)) {
                             result.error("BUSY", "Finish the active camera operation first.", null)
                             return@setMethodCallHandler
@@ -67,23 +68,27 @@ class MainActivity : FlutterActivity() {
                         Thread({
                             val cameraId = UUID.randomUUID().toString()
                             val secret = password.toByteArray(Charsets.UTF_8)
-                            var secretStored = false
+                            val credentials = CameraCredentialStore(applicationContext)
                             val outcome = try {
-                                val credentials = CameraCredentialStore(applicationContext)
-                                if (!credentials.save(cameraId, secret)) {
-                                    throw IllegalStateException("Credential commit failed")
+                                synchronized(ContinuousRecordingService.cameraSetupLock) {
+                                    if (!credentials.stage(cameraId, null, cameraId, secret)) {
+                                        throw IllegalStateException("Credential commit failed")
+                                    }
+                                    val now = System.currentTimeMillis()
+                                    ANvrDatabase.get(applicationContext).cameras().insert(CameraEntity(
+                                        cameraId, name, host, port, path, username, cameraId,
+                                        "MAIN", false, now, now, true))
+                                    credentials.finish(cameraId, cameraId)
                                 }
-                                secretStored = true
-                                val now = System.currentTimeMillis()
-                                ANvrDatabase.get(applicationContext).cameras().insert(CameraEntity(
-                                    cameraId, name, host, port, path, username, cameraId,
-                                    "MAIN", false, now, now, true))
                                 cameraId
                             } catch (_: Exception) {
-                                if (secretStored) {
-                                    try { CameraCredentialStore(applicationContext).delete(cameraId) }
-                                    catch (_: Exception) { }
-                                }
+                                try {
+                                    synchronized(ContinuousRecordingService.cameraSetupLock) {
+                                        val currentRef = ANvrDatabase.get(applicationContext)
+                                            .cameras().find(cameraId)?.credentialRef
+                                        credentials.finish(cameraId, currentRef)
+                                    }
+                                } catch (_: Exception) { }
                                 null
                             } finally {
                                 secret.fill(0)
@@ -103,9 +108,18 @@ class MainActivity : FlutterActivity() {
                         }
                         Thread({
                             val cameras = try {
-                                ANvrDatabase.get(applicationContext).cameras().list().map {
-                                    mapOf("cameraId" to it.id, "name" to it.name,
-                                        "enabled" to it.enabled)
+                                synchronized(ContinuousRecordingService.cameraSetupLock) {
+                                    val rows = ANvrDatabase.get(applicationContext).cameras().list()
+                                    if (!cameraSaving.get() &&
+                                        !ContinuousRecordingService.cameraSetupUpdatePending.get() &&
+                                        !CameraCredentialStore(applicationContext).reconcilePending(
+                                            rows.associate { it.id to it.credentialRef })) {
+                                        throw IllegalStateException("Credential reconciliation failed")
+                                    }
+                                    rows.map {
+                                        mapOf("cameraId" to it.id, "name" to it.name,
+                                            "enabled" to it.enabled)
+                                    }
                                 }
                             } catch (_: Exception) { null }
                             runOnUiThread {
@@ -154,6 +168,109 @@ class MainActivity : FlutterActivity() {
                                 else result.error("NOT_FOUND", "Camera setup is unavailable.", null)
                             }
                         }, "a-nvr-camera-metadata-update").start()
+                    }
+                    "getSavedCameraConnection" -> {
+                        val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId")
+                            as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId)) {
+                            result.error("INVALID_INPUT", "Select a saved camera.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val connection = try {
+                                ANvrDatabase.get(applicationContext).cameras().find(cameraId)
+                                    ?.let { camera -> mapOf(
+                                        "host" to camera.host,
+                                        "port" to camera.port,
+                                        "path" to camera.path,
+                                        "username" to camera.username) }
+                            } catch (_: Exception) { null }
+                            runOnUiThread {
+                                if (connection == null) result.error("NOT_FOUND",
+                                    "Camera setup is unavailable.", null)
+                                else result.success(connection)
+                            }
+                        }, "a-nvr-camera-connection-read").start()
+                    }
+                    "updateSavedCameraConnection" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val host = args?.get("host") as? String ?: ""
+                        val port = (args?.get("port") as? Number)?.toInt() ?: 0
+                        val path = args?.get("path") as? String ?: ""
+                        val username = args?.get("username") as? String ?: ""
+                        val password = args?.get("password") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            !CameraInputPolicy.savedCamera("Saved camera", host, port, path,
+                                username, if (password.isEmpty()) "existing" else password)) {
+                            result.error("INVALID_INPUT", "Enter a valid local camera connection.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!ContinuousRecordingService.cameraSetupUpdatePending
+                                .compareAndSet(false, true)) {
+                            result.error("BUSY", "A camera setup change is active.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (cameraSaving.get() ||
+                            ContinuousRecordingService.activeCameraId.get() != null ||
+                            PhaseZeroStatePolicy.isTransient(
+                                PhaseZeroRecordingService.reconciledState())) {
+                            ContinuousRecordingService.cameraSetupUpdatePending.set(false)
+                            result.error("BUSY", "Stop recording before editing connection.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val credentials = CameraCredentialStore(applicationContext)
+                            val secret = password.toByteArray(Charsets.UTF_8)
+                            var updated = false
+                            try {
+                                synchronized(ContinuousRecordingService.cameraSetupLock) {
+                                    val database = ANvrDatabase.get(applicationContext)
+                                    val camera = database.cameras().find(cameraId)
+                                    val oldRef = camera?.credentialRef
+                                    if (camera != null && oldRef != null &&
+                                        CameraSecretEnvelope.isValidCameraId(oldRef) &&
+                                        credentials.finish(cameraId, oldRef)) {
+                                        val hasExisting = try {
+                                            val existing = credentials.load(oldRef)
+                                            val available = existing?.isNotEmpty() == true
+                                            existing?.fill(0)
+                                            available
+                                        } catch (_: Exception) { false }
+                                        if (hasExisting || password.isNotEmpty()) {
+                                            val newRef = if (password.isEmpty()) oldRef else
+                                                UUID.randomUUID().toString()
+                                            val staged = password.isEmpty() ||
+                                                credentials.stage(cameraId, oldRef, newRef, secret)
+                                            if (staged && ContinuousRecordingService.activeCameraId
+                                                    .get() == null) {
+                                                updated = database.cameras().updateConnection(
+                                                    cameraId, host, port, path, username,
+                                                    newRef, System.currentTimeMillis()) == 1
+                                            }
+                                        }
+                                    }
+                                    val currentRef = database.cameras().find(cameraId)?.credentialRef
+                                    credentials.finish(cameraId, currentRef)
+                                }
+                            } catch (_: Exception) { }
+                            finally {
+                                secret.fill(0)
+                                try {
+                                    synchronized(ContinuousRecordingService.cameraSetupLock) {
+                                        val currentRef = ANvrDatabase.get(applicationContext)
+                                            .cameras().find(cameraId)?.credentialRef
+                                        credentials.finish(cameraId, currentRef)
+                                    }
+                                } catch (_: Exception) { }
+                            }
+                            runOnUiThread {
+                                ContinuousRecordingService.cameraSetupUpdatePending.set(false)
+                                if (updated) result.success("UPDATED")
+                                else result.error("CONNECTION_NOT_SAVED",
+                                    "Camera connection could not be saved.", null)
+                            }
+                        }, "a-nvr-camera-connection-update").start()
                     }
                     "startSavedCameraLive" -> {
                         val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId")

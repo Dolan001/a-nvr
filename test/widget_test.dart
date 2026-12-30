@@ -865,6 +865,69 @@ void main() {
     });
   });
 
+  testWidgets('saved connection edit sends ID and clears new password', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    Map<dynamic, dynamic>? changed;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getSavedCameraConnection') {
+        return {
+          'host': '10.0.0.2',
+          'port': 554,
+          'path': '/synthetic',
+          'username': 'fixture',
+        };
+      }
+      if (call.method == 'updateSavedCameraConnection') {
+        changed = call.arguments as Map;
+        return 'UPDATED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CameraSetupScreen(
+          cameraId: cameraId,
+          cameraName: 'Imou Ranger 2',
+          enabled: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final password = find.widgetWithText(
+      TextField,
+      'New camera device password',
+    );
+    await tester.scrollUntilVisible(
+      password,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(password, 'synthetic-new-secret');
+    await tester.scrollUntilVisible(
+      find.text('Save camera connection'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await Scrollable.ensureVisible(
+      tester.element(find.text('Save camera connection')),
+      alignment: 0.5,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save camera connection'));
+    await tester.pumpAndSettle();
+    expect(changed, {
+      'cameraId': cameraId,
+      'host': '10.0.0.2',
+      'port': 554,
+      'path': '/synthetic',
+      'username': 'fixture',
+      'password': 'synthetic-new-secret',
+    });
+    expect(tester.widget<TextField>(password).controller?.text, isEmpty);
+  });
+
   testWidgets('recording policy saves selected camera and segment target', (
     tester,
   ) async {

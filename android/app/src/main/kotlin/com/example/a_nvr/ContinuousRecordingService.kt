@@ -103,9 +103,11 @@ internal class ContinuousRecordingService : Service() {
                 database.cameras().find(cameraId)
             }
                 ?: throw RecorderFailure("CAMERA_NOT_FOUND")
-            if (!camera.enabled || camera.credentialRef != cameraId)
+            val credentialRef = camera.credentialRef
+            if (!camera.enabled || credentialRef == null ||
+                !CameraSecretEnvelope.isValidCameraId(credentialRef))
                 throw RecorderFailure("CAMERA_UNAVAILABLE")
-            secretBytes = CameraCredentialStore(applicationContext).load(cameraId)
+            secretBytes = CameraCredentialStore(applicationContext).load(credentialRef)
                 ?: throw RecorderFailure("CREDENTIAL_UNAVAILABLE")
             val password = secretBytes.toString(Charsets.UTF_8)
             secretBytes.fill(0)

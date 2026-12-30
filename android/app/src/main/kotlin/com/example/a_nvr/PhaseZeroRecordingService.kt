@@ -276,9 +276,11 @@ class PhaseZeroRecordingService : Service() {
         if (!CameraSecretEnvelope.isValidCameraId(cameraId)) null
         else {
             val camera = ANvrDatabase.get(applicationContext).cameras().find(cameraId)
-            if (camera == null || !camera.enabled || camera.credentialRef != cameraId) null
+            val credentialRef = camera?.credentialRef
+            if (camera == null || !camera.enabled || credentialRef == null ||
+                !CameraSecretEnvelope.isValidCameraId(credentialRef)) null
             else {
-                val secret = CameraCredentialStore(applicationContext).load(cameraId)
+                val secret = CameraCredentialStore(applicationContext).load(credentialRef)
                 if (secret == null || secret.isEmpty()) null
                 else try {
                     val password = secret.toString(Charsets.UTF_8)

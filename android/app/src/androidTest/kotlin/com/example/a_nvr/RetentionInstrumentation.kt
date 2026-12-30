@@ -127,6 +127,11 @@ class RetentionInstrumentation : Instrumentation() {
             check(database.cameras().find(cameraId)?.name == "Renamed fixture")
             check(database.cameras().find(cameraId)?.enabled == false)
             check(database.cameras().find(cameraId)?.id == cameraId)
+            val replacementRef = UUID.randomUUID().toString()
+            check(database.cameras().updateConnection(cameraId, "10.0.0.2", 554,
+                "/fixture", "fixture", replacementRef, 3) == 1)
+            check(database.cameras().find(cameraId)?.credentialRef == replacementRef)
+            check(database.cameras().find(cameraId)?.id == cameraId)
             check(dao.readySegmentsPage(cameraId, null, null, 10).isNotEmpty())
             val firstPage = dao.readySegmentsPage(cameraId, null, null, 2)
             check(firstPage.map { it.id } == listOf(newest.id, leased.id))
@@ -200,6 +205,30 @@ class RetentionInstrumentation : Instrumentation() {
                 ByteArrayOutputStream(), exported.byteSize + 1) { false })
             check(!RecordingExportCopier.copy(File(root, exported.relativePath),
                 ByteArrayOutputStream(), exported.byteSize) { true })
+
+            val credentials = CameraCredentialStore(targetContext)
+            val rotationCamera = UUID.randomUUID().toString()
+            val oldRef = UUID.randomUUID().toString()
+            val abortedRef = UUID.randomUUID().toString()
+            val committedRef = UUID.randomUUID().toString()
+            try {
+                check(credentials.save(oldRef, byteArrayOf(1, 2, 3)))
+                check(credentials.stage(rotationCamera, oldRef, abortedRef,
+                    byteArrayOf(4, 5, 6)))
+                check(credentials.finish(rotationCamera, oldRef))
+                check(credentials.load(abortedRef) == null)
+                check(credentials.load(oldRef)?.contentEquals(byteArrayOf(1, 2, 3)) == true)
+                check(credentials.stage(rotationCamera, oldRef, committedRef,
+                    byteArrayOf(7, 8, 9)))
+                check(credentials.finish(rotationCamera, committedRef))
+                check(credentials.load(oldRef) == null)
+                check(credentials.load(committedRef)?.contentEquals(byteArrayOf(7, 8, 9)) == true)
+            } finally {
+                credentials.finish(rotationCamera, committedRef)
+                credentials.delete(oldRef)
+                credentials.delete(abortedRef)
+                credentials.delete(committedRef)
+            }
         } finally {
             database.close()
             root.deleteRecursively()

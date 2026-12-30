@@ -75,11 +75,12 @@ class PhaseZeroLiveActivity : Activity() {
                 val request = try {
                     val camera = ANvrDatabase.get(applicationContext).cameras()
                         .find(savedCameraId)
-                    if (camera == null || !camera.enabled ||
-                        camera.credentialRef != savedCameraId) null
+                    val credentialRef = camera?.credentialRef
+                    if (camera == null || !camera.enabled || credentialRef == null ||
+                        !CameraSecretEnvelope.isValidCameraId(credentialRef)) null
                     else {
                         val secret = CameraCredentialStore(applicationContext)
-                            .load(savedCameraId)
+                            .load(credentialRef)
                         if (secret == null) null else try {
                             Request(camera.host, camera.port, camera.path,
                                 camera.username, secret.toString(Charsets.UTF_8), false)
