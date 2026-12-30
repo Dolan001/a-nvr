@@ -28,6 +28,7 @@ android {
             }
         }
         targetSdk = 36
+        testInstrumentationRunner = "com.example.a_nvr.RetentionInstrumentation"
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
