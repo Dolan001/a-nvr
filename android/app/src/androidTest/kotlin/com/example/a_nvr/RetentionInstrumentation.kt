@@ -4,6 +4,13 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
 import android.os.Bundle
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Button
+import android.widget.SeekBar
 import androidx.room.Room
 import java.io.File
 import java.io.ByteArrayOutputStream
@@ -11,15 +18,18 @@ import java.util.UUID
 
 /** Device-only synthetic retention checks. Uses a private scratch root and in-memory Room. */
 class RetentionInstrumentation : Instrumentation() {
+    private class OfflineCheckFailure(val code: String) : RuntimeException()
     private var verifySavedImouPolicy = false
     private var verifyImouReconnectGap = false
     private var verifySavedImouLive = false
+    private var verifyOfflineImouPlayback = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         verifySavedImouPolicy = arguments?.getString("verifySavedImouPolicy") == "true"
         verifyImouReconnectGap = arguments?.getString("verifyImouReconnectGap") == "true"
         verifySavedImouLive = arguments?.getString("verifySavedImouLive") == "true"
+        verifyOfflineImouPlayback = arguments?.getString("verifyOfflineImouPlayback") == "true"
         start()
     }
 
@@ -51,8 +61,89 @@ class RetentionInstrumentation : Instrumentation() {
         } catch (_: Throwable) { false } else true
         if (verifySavedImouLive) result.putString("savedLive",
             if (livePassed) "PASS" else "FAIL")
-        finish(if (passed && policyPassed && gapPassed && livePassed) Activity.RESULT_OK else
+        val offlinePassed = if (verifyOfflineImouPlayback) try {
+            checkOfflineImouPlayback()
+            true
+        } catch (failure: Throwable) {
+            result.putString("offlineFailure",
+                (failure as? OfflineCheckFailure)?.code ?: failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyOfflineImouPlayback) result.putString("offlinePlayback",
+            if (offlinePassed) "PASS" else "FAIL")
+        finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed)
+            Activity.RESULT_OK else
             Activity.RESULT_CANCELED, result)
+    }
+
+    private fun checkOfflineImouPlayback() {
+        val connectivity = targetContext.getSystemService(ConnectivityManager::class.java)
+        check(connectivity.allNetworks.none { network ->
+            connectivity.getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        })
+        val database = ANvrDatabase.get(targetContext)
+        val matches = database.cameras().list().filter { it.name == "Imou Ranger 2" }
+        check(matches.size == 1)
+        val cameraId = matches.single().id
+        val clip = database.recorder().readySegmentsPage(cameraId, null, null, 100)
+            .firstOrNull { it.durationMs != null && it.durationMs in 25_000L..40_000L }
+        if (clip == null) throw OfflineCheckFailure("NO_25_40_SECOND_CLIP")
+        val activity = startActivitySync(Intent(targetContext,
+            ContinuousPlaybackActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(ContinuousPlaybackActivity.CAMERA_ID, cameraId)
+            .putExtra(ContinuousPlaybackActivity.SEGMENT_ID, clip.id))
+        var started = false
+        var completed = false
+        var controlsChecked = false
+        try {
+            for (attempt in 0 until 180) {
+                val state = playbackState(activity)
+                if (state == "Playback started") started = true
+                if (started && !controlsChecked) {
+                    runOnMainSync {
+                        val content = activity.findViewById<ViewGroup>(android.R.id.content)
+                        val layout = content.getChildAt(0) as LinearLayout
+                        val seek = layout.getChildAt(4) as SeekBar
+                        val pause = layout.getChildAt(5) as Button
+                        if (!seek.isEnabled || seek.max <= 0)
+                            throw OfflineCheckFailure("SEEK_CONTROL_NOT_READY")
+                        pause.performClick()
+                        if ((layout.getChildAt(1) as TextView).text.toString() !=
+                            "Playback paused") throw OfflineCheckFailure("PAUSE_NOT_CONFIRMED")
+                        pause.performClick()
+                        if ((layout.getChildAt(1) as TextView).text.toString() !=
+                            "Playback resumed") throw OfflineCheckFailure("RESUME_NOT_CONFIRMED")
+                    }
+                    controlsChecked = true
+                }
+                if (state == "Playback completed") {
+                    completed = true
+                    break
+                }
+                if (state == "Playback failed")
+                    throw OfflineCheckFailure("PLAYER_FAILED")
+                if (state == "Recording unavailable")
+                    throw OfflineCheckFailure("SEGMENT_UNAVAILABLE")
+                Thread.sleep(250)
+            }
+            if (!started) throw OfflineCheckFailure("PLAYBACK_NOT_STARTED")
+            if (!controlsChecked) throw OfflineCheckFailure("CONTROLS_NOT_CHECKED")
+            if (!completed) throw OfflineCheckFailure("PLAYBACK_NOT_COMPLETED")
+        } finally {
+            runOnMainSync { activity.finish() }
+        }
+    }
+
+    private fun playbackState(activity: Activity): String {
+        var state = ""
+        runOnMainSync {
+            val content = activity.findViewById<ViewGroup>(android.R.id.content)
+            val layout = content.getChildAt(0) as? LinearLayout
+            state = (layout?.getChildAt(1) as? TextView)?.text?.toString() ?: ""
+        }
+        return state
     }
 
     private fun checkSavedImouLive() {
