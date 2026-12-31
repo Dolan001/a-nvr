@@ -14,6 +14,7 @@ internal data class RecorderPolicyEntity(
     val retentionDays: Int?,
     val updatedUtc: Long,
     @ColumnInfo(defaultValue = "'CONTINUOUS'") val mode: String = "CONTINUOUS",
+    val snapshotIntervalSeconds: Int? = null,
 )
 
 internal object CaptureModePolicy {
@@ -24,4 +25,9 @@ internal object CaptureModePolicy {
         "OFF" -> "POLICY_OFF"
         else -> "EVENT_SOURCE_UNVERIFIED"
     }
+}
+
+internal object SnapshotIntervalPolicy {
+    fun valid(seconds: Int?): Boolean = seconds == null ||
+        seconds in setOf(10, 30, 60, 300)
 }

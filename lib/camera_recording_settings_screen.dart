@@ -24,12 +24,14 @@ class _CameraRecordingSettingsScreenState
   static final _quotaChoices = List<int>.generate(20, (index) => index + 1);
   static const _segmentChoices = [30, 60, 120, 300];
   static const _ageChoices = [0, 1, 3, 7, 14];
+  static const _imageIntervalChoices = [0, 10, 30, 60, 300];
 
   int? _segmentSeconds;
   int? _quotaGiB;
   int _currentQuotaBytes = _gib;
   int _ageDays = 0;
   int _currentAgeDays = 0;
+  int _imageIntervalSeconds = 0;
   int _availableBytes = 0;
   int _reserveBytes = 0;
   String _mode = 'CONTINUOUS';
@@ -56,6 +58,7 @@ class _CameraRecordingSettingsScreenState
       final reserve = raw?['recommendedReserveBytes'];
       final age = raw?['retentionDays'];
       final mode = raw?['mode'] ?? 'CONTINUOUS';
+      final imageInterval = raw?['snapshotIntervalSeconds'];
       if (seconds is! int ||
           !_segmentChoices.contains(seconds) ||
           quota is! int ||
@@ -64,6 +67,9 @@ class _CameraRecordingSettingsScreenState
           reserve is! int ||
           (age != null && (age is! int || !_ageChoices.contains(age))) ||
           mode is! String ||
+          (imageInterval != null &&
+              (imageInterval is! int ||
+                  !_imageIntervalChoices.contains(imageInterval))) ||
           !const {'OFF', 'CONTINUOUS'}.contains(mode)) {
         throw const FormatException('Invalid policy response');
       }
@@ -76,6 +82,7 @@ class _CameraRecordingSettingsScreenState
         _availableBytes = available;
         _reserveBytes = reserve;
         _mode = mode;
+        _imageIntervalSeconds = imageInterval is int ? imageInterval : 0;
         _busy = false;
       });
     } catch (_) {
@@ -151,6 +158,7 @@ class _CameraRecordingSettingsScreenState
             'quotaBytes': quotaBytes,
             'retentionDays': _ageDays,
             'mode': _mode,
+            'snapshotIntervalSeconds': _imageIntervalSeconds,
           })
           .timeout(const Duration(seconds: 8));
       if (!mounted) return;
@@ -214,6 +222,26 @@ class _CameraRecordingSettingsScreenState
               onChanged: _busy
                   ? null
                   : (value) => setState(() => _segmentSeconds = value),
+            ),
+            const Text('Images during continuous recording'),
+            DropdownButton<int>(
+              value: _imageIntervalSeconds,
+              items: _imageIntervalChoices
+                  .map(
+                    (value) => DropdownMenuItem(
+                      value: value,
+                      child: Text(value == 0 ? 'Off' : 'Every $value seconds'),
+                    ),
+                  )
+                  .toList(),
+              onChanged: _busy
+                  ? null
+                  : (value) =>
+                        setState(() => _imageIntervalSeconds = value ?? 0),
+            ),
+            const Text(
+              'A-NVR saves images only while this camera is actively recording. '
+              'Missed intervals are skipped, not queued.',
             ),
             const Text('Rolling quota for this camera'),
             DropdownButton<int>(

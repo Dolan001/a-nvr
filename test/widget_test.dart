@@ -1244,6 +1244,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('60 seconds').last);
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Images during continuous recording'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(DropdownButton<int>).at(1),
+        matching: find.text('Off'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Every 10 seconds').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save recording settings'));
     await tester.tap(find.text('Save recording settings'));
     await tester.pumpAndSettle();
     expect(saved, {
@@ -1252,6 +1263,7 @@ void main() {
       'quotaBytes': 1073741824,
       'retentionDays': 0,
       'mode': 'CONTINUOUS',
+      'snapshotIntervalSeconds': 10,
     });
     await tester.tap(find.text('Off').last);
     await tester.pumpAndSettle();

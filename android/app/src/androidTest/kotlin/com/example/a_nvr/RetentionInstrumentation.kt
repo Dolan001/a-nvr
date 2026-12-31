@@ -28,6 +28,7 @@ class RetentionInstrumentation : Instrumentation() {
     private var verifyExistingImouSnapshot = false
     private var verifyActiveImouSnapshot = false
     private var verifyActiveSnapshotStop = false
+    private var verifyIntervalImouSnapshot = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
@@ -39,6 +40,7 @@ class RetentionInstrumentation : Instrumentation() {
         verifyExistingImouSnapshot = arguments?.getString("verifyExistingImouSnapshot") == "true"
         verifyActiveImouSnapshot = arguments?.getString("verifyActiveImouSnapshot") == "true"
         verifyActiveSnapshotStop = arguments?.getString("verifyActiveSnapshotStop") == "true"
+        verifyIntervalImouSnapshot = arguments?.getString("verifyIntervalImouSnapshot") == "true"
         start()
     }
 
@@ -107,8 +109,17 @@ class RetentionInstrumentation : Instrumentation() {
         } else true
         if (verifyActiveSnapshotStop) result.putString("stoppedImage",
             if (stoppedImagePassed) "PASS" else "FAIL")
+        val intervalPassed = if (verifyIntervalImouSnapshot) try {
+            checkIntervalImouSnapshot(result)
+            true
+        } catch (failure: Throwable) {
+            result.putString("intervalImageFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyIntervalImouSnapshot) result.putString("intervalImage",
+            if (intervalPassed) "PASS" else "FAIL")
         finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed &&
-                imagePassed && activeImagePassed && stoppedImagePassed)
+                imagePassed && activeImagePassed && stoppedImagePassed && intervalPassed)
             Activity.RESULT_OK else
             Activity.RESULT_CANCELED, result)
     }
@@ -328,6 +339,61 @@ class RetentionInstrumentation : Instrumentation() {
         }
     }
 
+    private fun checkIntervalImouSnapshot(result: Bundle) {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val database = ANvrDatabase.get(targetContext)
+        val cameraId = database.cameras().list()
+            .single { it.name == "Imou Ranger 2" }.id
+        val recorder = database.recorder()
+        val images = database.snapshots()
+        val original = recorder.policy(cameraId) ?: error("POLICY_NOT_SAVED")
+        val beforeImages = images.readyCount(cameraId)
+        val beforeVideo = recorder.readyCount(cameraId)
+        val startedUtc = System.currentTimeMillis()
+        val home = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            recorder.savePolicy(original.copy(snapshotIntervalSeconds = 10,
+                updatedUtc = System.currentTimeMillis()))
+            targetContext.startForegroundService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.START)
+                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId))
+            for (attempt in 0 until 1500) {
+                if (images.readyCount(cameraId) >= beforeImages + 2 &&
+                    recorder.readyCount(cameraId) > beforeVideo) break
+                Thread.sleep(100)
+            }
+            result.putString("intervalImagesAdvanced",
+                (images.readyCount(cameraId) >= beforeImages + 2).toString())
+            result.putString("intervalVideoAdvanced",
+                (recorder.readyCount(cameraId) > beforeVideo).toString())
+            check(images.readyCount(cameraId) >= beforeImages + 2)
+            check(recorder.readyCount(cameraId) > beforeVideo)
+            val newImages = images.readyPage(cameraId, null, null, 100)
+                .filter { it.createdUtc >= startedUtc && it.source == "LIVE_RECORDER" }
+            check(newImages.size >= 2)
+            for (row in newImages.take(2)) {
+                val file = SnapshotRecovery.owned(cameraId, targetContext.filesDir,
+                    row.relativePath, false)
+                check(file != null && SnapshotRecovery.valid(file,
+                    row.width, row.height, row.byteSize))
+            }
+            result.putString("intervalSkipped",
+                ContinuousRecordingService.skippedImageIntervals.get().toString())
+        } finally {
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.STOP))
+            for (attempt in 0 until 200) {
+                if (ContinuousRecordingService.activeCameraId.get() == null) break
+                Thread.sleep(100)
+            }
+            recorder.savePolicy(original)
+            runOnMainSync { home.finish() }
+        }
+    }
+
     private fun checkOfflineImouPlayback() {
         val connectivity = targetContext.getSystemService(ConnectivityManager::class.java)
         check(connectivity.allNetworks.none { network ->
@@ -523,6 +589,14 @@ class RetentionInstrumentation : Instrumentation() {
                 1024L * 1024 * 1024, 2L * 1024 * 1024 * 1024,
                 null, 1, "OFF"))
             check(dao.policy(cameraId)?.mode == "OFF")
+            check(SnapshotIntervalPolicy.valid(null))
+            check(SnapshotIntervalPolicy.valid(10) &&
+                SnapshotIntervalPolicy.valid(30) &&
+                SnapshotIntervalPolicy.valid(60) &&
+                SnapshotIntervalPolicy.valid(300))
+            check(!SnapshotIntervalPolicy.valid(1))
+            dao.savePolicy(dao.policy(cameraId)!!.copy(snapshotIntervalSeconds = 10))
+            check(dao.policy(cameraId)?.snapshotIntervalSeconds == 10)
             check(CaptureModePolicy.continuousStartError("OFF") == "POLICY_OFF")
             check(CaptureModePolicy.continuousStartError("CONTINUOUS") == null)
             check(!CaptureModePolicy.canSave("CAMERA_EVENT"))

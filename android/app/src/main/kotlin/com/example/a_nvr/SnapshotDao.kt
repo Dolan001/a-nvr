@@ -30,6 +30,10 @@ internal interface SnapshotDao {
     fun readyPageFiltered(cameraId: String, fromUtc: Long, toUtc: Long,
         beforeUtc: Long?, beforeId: String?, limit: Int): List<SnapshotEntity>
 
+    @Query("SELECT COUNT(*) FROM snapshot WHERE cameraId = :cameraId " +
+        "AND state IN ('READY', 'RECOVERED')")
+    fun readyCount(cameraId: String): Int
+
     @Query("SELECT * FROM snapshot WHERE cameraId = :cameraId AND " +
         "state IN ('WRITING', 'FINALIZING') ORDER BY createdUtc ASC LIMIT :limit")
     fun unsettled(cameraId: String, limit: Int): List<SnapshotEntity>

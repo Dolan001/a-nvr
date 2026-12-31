@@ -693,6 +693,9 @@ class MainActivity : FlutterActivity() {
                                     "INTERRUPTED" else saved?.state ?: "IDLE"
                                 val latestSessionId = dao.latestSession(cameraId)?.id
                                 mapOf("state" to state, "active" to running,
+                                    "skippedImageIntervals" to if (running)
+                                        ContinuousRecordingService.skippedImageIntervals.get()
+                                        else 0L,
                                     "readySegments" to dao.readyCount(cameraId),
                                     "contiguousRotations" to (latestSessionId?.let {
                                         dao.contiguousBoundaries(cameraId, it) } ?: 0),
@@ -730,6 +733,7 @@ class MainActivity : FlutterActivity() {
                                         volume.availableBytes, reserve)
                                     mapOf("segmentSeconds" to (saved?.segmentSeconds ?: 60),
                                         "mode" to (saved?.mode ?: "CONTINUOUS"),
+                                        "snapshotIntervalSeconds" to saved?.snapshotIntervalSeconds,
                                         "quotaBytes" to (saved?.quotaBytes ?: quota),
                                         "retentionDays" to saved?.retentionDays,
                                         "reserveBytes" to (saved?.reserveBytes ?: reserve),
@@ -755,6 +759,18 @@ class MainActivity : FlutterActivity() {
                         val retentionDays = if (ageValue == null || ageValue == 0) null
                             else (ageValue as? Number)?.toInt() ?: -1
                         val requestedMode = args?.get("mode") as? String
+                        val intervalProvided = args?.containsKey("snapshotIntervalSeconds") == true
+                        val intervalValue = args?.get("snapshotIntervalSeconds")
+                        val intervalSeconds = when (intervalValue) {
+                            null, 0 -> null
+                            is Int -> intervalValue
+                            is Long -> intervalValue.takeIf { it in 0..300 }?.toInt() ?: -1
+                            else -> -1
+                        }
+                        if (!SnapshotIntervalPolicy.valid(intervalSeconds)) {
+                            result.error("INVALID_INPUT", "Choose a supported image interval.", null)
+                            return@setMethodCallHandler
+                        }
                         if (requestedMode != null && !CaptureModePolicy.canSave(requestedMode)) {
                             if (requestedMode == "CAMERA_EVENT") result.error(
                                 "EVENT_SOURCE_UNVERIFIED",
@@ -779,12 +795,15 @@ class MainActivity : FlutterActivity() {
                                 val database = ANvrDatabase.get(applicationContext)
                                 if (database.cameras().find(cameraId) == null) false
                                 else {
-                                    val mode = requestedMode ?:
-                                        database.recorder().policy(cameraId)?.mode ?: "CONTINUOUS"
+                                    val prior = database.recorder().policy(cameraId)
+                                    val mode = requestedMode ?: prior?.mode ?: "CONTINUOUS"
+                                    val selectedInterval = if (intervalProvided) intervalSeconds
+                                        else prior?.snapshotIntervalSeconds
                                     val volume = StatFs(filesDir.absolutePath)
                                     val reserve = RecorderPolicyRules.defaultReserveBytes(
                                         volume.totalBytes)
                                     if (!CaptureModePolicy.canSave(mode) ||
+                                        !SnapshotIntervalPolicy.valid(selectedInterval) ||
                                         !RecorderPolicyRules.valid(seconds, quotaBytes,
                                             reserve, retentionDays) ||
                                         volume.availableBytes < reserve ||
@@ -793,7 +812,8 @@ class MainActivity : FlutterActivity() {
                                     else {
                                         database.recorder().savePolicy(RecorderPolicyEntity(
                                             cameraId, seconds, quotaBytes, reserve, retentionDays,
-                                            System.currentTimeMillis(), mode))
+                                            System.currentTimeMillis(), mode,
+                                            selectedInterval))
                                         true
                                     }
                                 }

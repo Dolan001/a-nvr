@@ -29,6 +29,7 @@ import kotlin.math.min
 import kotlin.random.Random
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicLong
 
 /** Early single-camera continuous worker with one RTSP session across keyframe rotations. */
 internal class ContinuousRecordingService : Service() {
@@ -42,6 +43,7 @@ internal class ContinuousRecordingService : Service() {
         private const val NOTIFICATION_ID = 1002
         val activeCameraId = AtomicReference<String?>(null)
         val activeSnapshotId = AtomicReference<String?>(null)
+        val skippedImageIntervals = AtomicLong(0)
         val cameraSetupUpdatePending = AtomicBoolean(false)
         val cameraSetupLock = Any()
     }
@@ -50,6 +52,7 @@ internal class ContinuousRecordingService : Service() {
     private val handleLock = Any()
     @Volatile private var handle = 0L
     @Volatile private var worker: Thread? = null
+    @Volatile private var intervalWorker: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -79,6 +82,7 @@ internal class ContinuousRecordingService : Service() {
             return START_NOT_STICKY
         }
         if (!activeCameraId.compareAndSet(null, cameraId)) return START_NOT_STICKY
+        skippedImageIntervals.set(0)
         try {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(CHANNEL, "A-NVR recording", NotificationManager.IMPORTANCE_LOW))
@@ -173,6 +177,12 @@ internal class ContinuousRecordingService : Service() {
                     "CONTINUOUS", "CONNECTING", sessionId, null, null, null, startedUtc))
                 else dao.updateIntent(cameraId, true, "CONNECTING", sessionId, null, startedUtc)
             }
+            policy.snapshotIntervalSeconds?.let { seconds ->
+                if (!SnapshotIntervalPolicy.valid(seconds))
+                    throw RecorderFailure("INVALID_IMAGE_INTERVAL")
+                intervalWorker = Thread({ runImageIntervals(cameraId, seconds) },
+                    "a-nvr-image-interval").also { it.start() }
+            }
             var failureCount = 0
             while (!stopRequested.get()) {
                 wakeLock.acquire((policy.segmentSeconds * 3L + 30L) * 1000L)
@@ -260,7 +270,10 @@ internal class ContinuousRecordingService : Service() {
             finalCode = "FAILED"
         } finally {
             secretBytes?.fill(0)
+            intervalWorker?.interrupt()
             closeNative()
+            try { intervalWorker?.join(15_000) } catch (_: InterruptedException) { }
+            intervalWorker = null
             if (wakeLock.isHeld) wakeLock.release()
             try {
                 database.runInTransaction {
@@ -449,6 +462,28 @@ internal class ContinuousRecordingService : Service() {
         }
     }
 
+    private fun runImageIntervals(cameraId: String, seconds: Int) {
+        val periodMs = seconds * 1000L
+        var nextTick = android.os.SystemClock.elapsedRealtime() + periodMs
+        while (!stopRequested.get()) {
+            val remaining = nextTick - android.os.SystemClock.elapsedRealtime()
+            if (remaining > 0) try { Thread.sleep(remaining) }
+                catch (_: InterruptedException) { break }
+            if (stopRequested.get()) break
+            val imageId = UUID.randomUUID().toString()
+            val streamReady = synchronized(handleLock) { handle != 0L }
+            if (activeCameraId.get() == cameraId && streamReady &&
+                activeSnapshotId.compareAndSet(null, imageId)) {
+                captureActiveSnapshot(cameraId, imageId)
+            } else skippedImageIntervals.incrementAndGet()
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (nextTick + periodMs <= now) {
+                skippedImageIntervals.addAndGet((now - nextTick) / periodMs)
+                nextTick = now + periodMs
+            } else nextTick += periodMs
+        }
+    }
+
     private fun wifiLocalAddress(): String? {
         val manager = getSystemService(ConnectivityManager::class.java)
         return manager.allNetworks.firstNotNullOfOrNull { network ->
@@ -463,6 +498,7 @@ internal class ContinuousRecordingService : Service() {
 
     private fun requestStop() {
         stopRequested.set(true)
+        intervalWorker?.interrupt()
         val cameraId = activeCameraId.get()
         if (cameraId != null) Thread({
             try {
@@ -495,6 +531,7 @@ internal class ContinuousRecordingService : Service() {
 
     override fun onDestroy() {
         stopRequested.set(true)
+        intervalWorker?.interrupt()
         synchronized(handleLock) {
             if (handle != 0L) ContinuousNativeWriter.cancel(handle)
         }
