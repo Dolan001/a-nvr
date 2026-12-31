@@ -15,5 +15,17 @@ public final class OwnedMediaPathPolicyTest {
             OwnedMediaPathPolicy.videoPath(camera, part.replace("/video/", "/image/"), true) ||
             OwnedMediaPathPolicy.videoPath(camera, part, false))
             throw new AssertionError("Unowned path accepted");
+        String image = "media/v1/" + camera + "/image/2026/12/31/1800000000000_" +
+            other + ".jpg.part";
+        if (!OwnedMediaPathPolicy.imagePath(camera, image, true) ||
+            !OwnedMediaPathPolicy.imagePath(camera,
+                image.substring(0, image.length() - 5), false))
+            throw new AssertionError("Owned image path rejected");
+        if (OwnedMediaPathPolicy.imagePath(other, image, true) ||
+            OwnedMediaPathPolicy.imagePath(camera, image, false) ||
+            OwnedMediaPathPolicy.imagePath(camera, image + "/../x", true) ||
+            OwnedMediaPathPolicy.imagePath(camera,
+                image.replace("/image/", "/video/"), true))
+            throw new AssertionError("Unowned image path accepted");
     }
 }

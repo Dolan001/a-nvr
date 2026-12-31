@@ -47,11 +47,19 @@
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="connectedDevice"/>
+        <service
+            android:name=".SnapshotCaptureService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="connectedDevice"/>
         <activity
             android:name=".PhaseZeroPlaybackActivity"
             android:exported="false"/>
         <activity
             android:name=".ContinuousPlaybackActivity"
+            android:exported="false"/>
+        <activity
+            android:name=".SnapshotViewActivity"
             android:exported="false"/>
         <activity
             android:name=".ContinuousExportActivity"

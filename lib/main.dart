@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'camera_recordings_screen.dart';
 import 'camera_recording_settings_screen.dart';
 import 'camera_setup_screen.dart';
+import 'camera_snapshots_screen.dart';
 
 void main() => runApp(const ANvrApp());
 
@@ -65,6 +66,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   final Map<String, int> _reconnectGapCounts = {};
   final Map<String, int> _largestBoundaryDeltaMs = {};
   final Map<String, String> _continuousFeedback = {};
+  final Map<String, String> _snapshotFeedback = {};
+  final Set<String> _snapshotPending = {};
   int _cameraListGeneration = 0;
   List<({String host, int port, String source})> _candidates = [];
   ({String host, int port, String source})? _selectedCandidate;
@@ -126,6 +129,64 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
     messenger.showSnackBar(
       SnackBar(content: Text(message), duration: const Duration(seconds: 5)),
     );
+  }
+
+  Future<void> _captureSavedSnapshot(String cameraId) async {
+    if (_snapshotPending.contains(cameraId)) return;
+    setState(() {
+      _snapshotPending.add(cameraId);
+      _snapshotFeedback[cameraId] = 'Requesting one camera image…';
+    });
+    try {
+      final started = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('captureSavedSnapshot', {
+            'cameraId': cameraId,
+          })
+          .timeout(const Duration(seconds: 8));
+      final imageId = started?['imageId'];
+      if (imageId is! String) throw const FormatException('No image ID');
+      for (var attempt = 0; attempt < 30; attempt++) {
+        if (!mounted) return;
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (!mounted) return;
+        final raw = await _channel
+            .invokeMethod<Map<dynamic, dynamic>>('getSavedSnapshotStatus', {
+              'cameraId': cameraId,
+              'imageId': imageId,
+            })
+            .timeout(const Duration(seconds: 8));
+        final state = raw?['state'];
+        if (state == 'READY' || state == 'RECOVERED') {
+          setState(
+            () => _snapshotFeedback[cameraId] =
+                'Camera image saved privately. Open this camera’s images.',
+          );
+          return;
+        }
+        if (state == 'QUARANTINED' || state == 'UNKNOWN') {
+          setState(
+            () => _snapshotFeedback[cameraId] =
+                'Image capture failed; no image was marked healthy.',
+          );
+          return;
+        }
+      }
+      if (mounted) {
+        setState(
+          () => _snapshotFeedback[cameraId] =
+              'Image is still unverified. Refresh its gallery later.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _snapshotFeedback[cameraId] =
+              'Image capture could not start. Stop recording and check the camera route.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _snapshotPending.remove(cameraId));
+    }
   }
 
   Future<void> _refreshContinuousStatus(
@@ -1165,6 +1226,29 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
                   ? () => _startSavedCameraLive(camera.cameraId)
                   : null,
               child: Text('Live ${camera.name}'),
+            ),
+            OutlinedButton(
+              onPressed:
+                  camera.enabled && !_snapshotPending.contains(camera.cameraId)
+                  ? () => _captureSavedSnapshot(camera.cameraId)
+                  : null,
+              child: Text('Capture one ${camera.name} image'),
+            ),
+            const Text(
+              'Manual image capture currently needs the continuous recorder stopped.',
+            ),
+            if (_snapshotFeedback[camera.cameraId]?.isNotEmpty == true)
+              Text(_snapshotFeedback[camera.cameraId]!),
+            TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => CameraSnapshotsScreen(
+                    cameraId: camera.cameraId,
+                    cameraName: camera.name,
+                  ),
+                ),
+              ),
+              child: Text('Browse ${camera.name} images'),
             ),
             OutlinedButton(
               onPressed: camera.enabled && camera.mode == 'CONTINUOUS'

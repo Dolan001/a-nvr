@@ -45,11 +45,11 @@ cd "$build_root"
   --disable-gpl --disable-nonfree --disable-version3 \
   --disable-autodetect --disable-doc --disable-programs \
   --disable-avdevice --disable-avfilter \
-  --disable-swscale --disable-swresample \
+  --enable-swscale --disable-swresample \
   --disable-everything --enable-network \
   --enable-protocol=tcp --enable-protocol=udp --enable-protocol=file \
   --enable-demuxer=rtsp --enable-muxer=matroska \
-  --enable-parser=h264 \
+  --enable-parser=h264 --enable-decoder=h264 --enable-encoder=mjpeg \
   --enable-shared --disable-static --enable-pic
 if ! grep -q '^#define CONFIG_FILE_PROTOCOL 1$' config_components.h; then
   echo 'FFmpeg file protocol is required for local MKV output' >&2
@@ -61,4 +61,5 @@ make install
 
 package_root="$repo_root/build/native/jniLibs/arm64-v8a"
 mkdir -p "$package_root"
-cp "$install_root/lib/libavutil.so" "$install_root/lib/libavcodec.so" "$install_root/lib/libavformat.so" "$package_root/"
+cp "$install_root/lib/libavutil.so" "$install_root/lib/libavcodec.so" \
+  "$install_root/lib/libavformat.so" "$install_root/lib/libswscale.so" "$package_root/"

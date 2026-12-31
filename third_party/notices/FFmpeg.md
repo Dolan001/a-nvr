@@ -16,7 +16,10 @@ and same-origin RTSP redirects, then
 socket whose numeric local address differs from the selected route.
 The build's `build/native/ffmpeg-arm64-build/config.mak` and generated
 `build/native/ffmpeg-arm64-build/config_components.h` record the effective
-components, including RTSP input, Matroska output and the local file protocol.
+components, including RTSP input, Matroska output, the local file protocol,
+H.264 decode, MJPEG still-image encode and libswscale. Ordinary recording still
+remuxes compressed packets without decoding or re-encoding video; the decoder
+and MJPEG encoder are used only for an explicitly requested still image.
 Build output and source are ignored by Git; no downloaded executable binaries
 are accepted as a substitute for the source build.
 

@@ -5,6 +5,7 @@ import 'package:a_nvr/camera_recordings_screen.dart';
 import 'package:a_nvr/camera_recording_settings_screen.dart';
 import 'package:a_nvr/camera_gaps_screen.dart';
 import 'package:a_nvr/camera_setup_screen.dart';
+import 'package:a_nvr/camera_snapshots_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -664,6 +665,48 @@ void main() {
     );
   });
 
+  testWidgets('manual image request carries only the saved camera ID', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    const imageId = '123e4567-e89b-12d3-a456-426614174003';
+    Map<dynamic, dynamic>? requested;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'listSavedCameras') {
+        return <Map<String, Object?>>[
+          {'cameraId': cameraId, 'name': 'Imou', 'enabled': true},
+        ];
+      }
+      if (call.method == 'getContinuousStatus') {
+        return {'state': 'STOPPED', 'active': false, 'readySegments': 0};
+      }
+      if (call.method == 'captureSavedSnapshot') {
+        requested = call.arguments as Map;
+        return {'imageId': imageId, 'state': 'QUEUED'};
+      }
+      if (call.method == 'getSavedSnapshotStatus') {
+        return {'state': 'READY', 'width': 1280, 'height': 720};
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Capture one Imou image'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Capture one Imou image'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Capture one Imou image'));
+    await tester.pump();
+    expect(requested, {'cameraId': cameraId});
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.textContaining('Camera image saved privately'), findsOneWidget);
+  });
+
   testWidgets('recorder refresh shows progress and a bounded timeout', (
     tester,
   ) async {
@@ -873,6 +916,103 @@ void main() {
     await tester.tap(find.text('All dates'));
     await tester.pumpAndSettle();
     expect(requests.last, {'cameraId': cameraId, 'limit': 50});
+  });
+
+  testWidgets('private images list and open stay scoped to one camera', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    const imageId = '123e4567-e89b-12d3-a456-426614174003';
+    Map<dynamic, dynamic>? listed;
+    Map<dynamic, dynamic>? opened;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'listCameraSnapshots') {
+        listed = call.arguments as Map;
+        return <Map<String, Object?>>[
+          {
+            'imageId': imageId,
+            'capturedUtc': 1800000000000,
+            'byteSize': 10240,
+            'width': 1280,
+            'height': 720,
+            'pinned': false,
+          },
+        ];
+      }
+      if (call.method == 'openCameraSnapshot') {
+        opened = call.arguments as Map;
+        return 'OPENED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CameraSnapshotsScreen(cameraId: cameraId, cameraName: 'Imou'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(listed, {'cameraId': cameraId, 'limit': 50});
+    expect(find.text('1280 × 720'), findsOneWidget);
+    await tester.tap(find.byType(ListTile));
+    await tester.pumpAndSettle();
+    expect(opened, {'cameraId': cameraId, 'imageId': imageId});
+  });
+
+  testWidgets('image protection and confirmed delete use camera ownership', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    const imageId = '123e4567-e89b-12d3-a456-426614174003';
+    final actions = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'listCameraSnapshots') {
+        return <Map<String, Object?>>[
+          {
+            'imageId': imageId,
+            'capturedUtc': 1800000000000,
+            'byteSize': 10240,
+            'width': 1280,
+            'height': 720,
+            'pinned': false,
+          },
+        ];
+      }
+      actions.add(call);
+      return call.method == 'deleteCameraSnapshot' ? 'DELETED' : 'UPDATED';
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CameraSnapshotsScreen(cameraId: cameraId, cameraName: 'Imou'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Image actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pin image'));
+    await tester.pumpAndSettle();
+    expect(actions.last.method, 'setCameraSnapshotPinned');
+    expect(actions.last.arguments, {
+      'cameraId': cameraId,
+      'imageId': imageId,
+      'pinned': true,
+    });
+    expect(find.textContaining('Pinned'), findsOneWidget);
+    await tester.tap(find.byTooltip('Image actions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete image'), findsNothing);
+    await tester.tap(find.text('Unpin image'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Unpin'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Image actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete image'));
+    await tester.pumpAndSettle();
+    expect(actions.any((call) => call.method == 'deleteCameraSnapshot'), false);
+    await tester.tap(find.text('Delete image').last);
+    await tester.pumpAndSettle();
+    expect(actions.last.method, 'deleteCameraSnapshot');
+    expect(actions.last.arguments, {'cameraId': cameraId, 'imageId': imageId});
   });
 
   testWidgets('coverage gaps page stays scoped to its camera', (tester) async {

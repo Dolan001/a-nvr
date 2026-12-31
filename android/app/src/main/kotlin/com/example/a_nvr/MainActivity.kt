@@ -338,6 +338,186 @@ class MainActivity : FlutterActivity() {
                             result.error("LIVE_UNAVAILABLE", "Live view could not open.", null)
                         }
                     }
+                    "captureSavedSnapshot" -> {
+                        val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId")
+                            as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId)) {
+                            result.error("INVALID_INPUT", "Select a saved camera.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                            PackageManager.PERMISSION_GRANTED) {
+                            result.error("PERMISSION_DENIED",
+                                "Notification permission is required for image capture.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (ContinuousRecordingService.activeCameraId.get() != null ||
+                            SnapshotCaptureService.activeImageId.get() != null ||
+                            PhaseZeroStatePolicy.isTransient(
+                                PhaseZeroRecordingService.reconciledState())) {
+                            result.error("BUSY",
+                                "Stop recording before this one-shot image capture.", null)
+                            return@setMethodCallHandler
+                        }
+                        val imageId = UUID.randomUUID().toString()
+                        try {
+                            startForegroundService(Intent(this,
+                                SnapshotCaptureService::class.java)
+                                .setAction(SnapshotCaptureService.START)
+                                .putExtra(SnapshotCaptureService.CAMERA_ID, cameraId)
+                                .putExtra(SnapshotCaptureService.IMAGE_ID, imageId))
+                            result.success(mapOf("imageId" to imageId,
+                                "state" to "QUEUED"))
+                        } catch (_: RuntimeException) {
+                            result.error("FGS_NOT_ALLOWED",
+                                "Android did not allow image capture to start.", null)
+                        }
+                    }
+                    "getSavedSnapshotStatus" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val imageId = args?.get("imageId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            !CameraSecretEnvelope.isValidCameraId(imageId)) {
+                            result.error("INVALID_INPUT", "Select one camera image.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val status = try {
+                                val row = ANvrDatabase.get(applicationContext).snapshots()
+                                    .find(cameraId, imageId)
+                                if (row == null) mapOf("state" to if (
+                                    SnapshotCaptureService.activeImageId.get() == imageId)
+                                    "QUEUED" else "UNKNOWN")
+                                else mapOf("state" to row.state,
+                                    "errorCode" to row.errorCode,
+                                    "width" to row.width,
+                                    "height" to row.height)
+                            } catch (_: Exception) { null }
+                            runOnUiThread {
+                                if (status == null) result.error("STORAGE_ERROR",
+                                    "Image status is unavailable.", null)
+                                else result.success(status)
+                            }
+                        }, "a-nvr-snapshot-status").start()
+                    }
+                    "listCameraSnapshots" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val limit = (args?.get("limit") as? Number)?.toInt() ?: 50
+                        val beforeUtc = (args?.get("beforeUtc") as? Number)?.toLong()
+                        val beforeId = args?.get("beforeId") as? String
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            limit !in 1..100 || (beforeUtc == null) != (beforeId == null) ||
+                            (beforeId != null && !CameraSecretEnvelope.isValidCameraId(beforeId))) {
+                            result.error("INVALID_INPUT", "Select one camera image page.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val rows = try {
+                                val dao = ANvrDatabase.get(applicationContext).snapshots()
+                                if (!SnapshotRecovery.repairReadyPaths(cameraId, filesDir, dao))
+                                    throw IllegalStateException("Image path reconciliation failed")
+                                if (!SnapshotRecovery.reconcileDeleting(cameraId, filesDir, dao))
+                                    throw IllegalStateException("Image deletion reconciliation failed")
+                                dao.readyPage(cameraId, beforeUtc, beforeId, limit)
+                                    .map { row -> mapOf("imageId" to row.id,
+                                        "capturedUtc" to row.capturedUtc,
+                                        "byteSize" to row.byteSize,
+                                        "width" to row.width, "height" to row.height,
+                                        "pinned" to row.pinned) }
+                            } catch (_: Exception) { null }
+                            runOnUiThread {
+                                if (rows == null) result.error("STORAGE_ERROR",
+                                    "Images are unavailable.", null)
+                                else result.success(rows)
+                            }
+                        }, "a-nvr-snapshot-page").start()
+                    }
+                    "openCameraSnapshot" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val imageId = args?.get("imageId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            !CameraSecretEnvelope.isValidCameraId(imageId)) {
+                            result.error("INVALID_INPUT", "Select one camera image.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val ready = try {
+                                val dao = ANvrDatabase.get(applicationContext).snapshots()
+                                SnapshotRecovery.repairReadyPaths(cameraId, filesDir, dao) &&
+                                    dao.find(cameraId, imageId)?.state in setOf("READY", "RECOVERED")
+                            } catch (_: Exception) { false }
+                            runOnUiThread {
+                                if (!ready) result.error("NOT_FOUND",
+                                    "Image is unavailable for this camera.", null)
+                                else try {
+                                    startActivity(Intent(this, SnapshotViewActivity::class.java)
+                                        .putExtra(SnapshotViewActivity.CAMERA_ID, cameraId)
+                                        .putExtra(SnapshotViewActivity.IMAGE_ID, imageId))
+                                    result.success("OPENED")
+                                } catch (_: RuntimeException) {
+                                    result.error("IMAGE_UNAVAILABLE", "Image could not open.", null)
+                                }
+                            }
+                        }, "a-nvr-snapshot-open").start()
+                    }
+                    "setCameraSnapshotPinned" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val imageId = args?.get("imageId") as? String ?: ""
+                        val pinned = args?.get("pinned") as? Boolean
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            !CameraSecretEnvelope.isValidCameraId(imageId) || pinned == null) {
+                            result.error("INVALID_INPUT", "Select one camera image.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val changed = try {
+                                ANvrDatabase.get(applicationContext).snapshots()
+                                    .setPinned(cameraId, imageId, pinned) == 1
+                            } catch (_: Exception) { false }
+                            runOnUiThread {
+                                if (changed) result.success("UPDATED")
+                                else result.error("NOT_FOUND",
+                                    "Image is unavailable for this camera.", null)
+                            }
+                        }, "a-nvr-image-pin").start()
+                    }
+                    "deleteCameraSnapshot" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val imageId = args?.get("imageId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            !CameraSecretEnvelope.isValidCameraId(imageId)) {
+                            result.error("INVALID_INPUT", "Select one camera image.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val deleted = try {
+                                val dao = ANvrDatabase.get(applicationContext).snapshots()
+                                if (!SnapshotRecovery.repairReadyPaths(cameraId, filesDir, dao))
+                                    throw IllegalStateException("Image path reconciliation failed")
+                                val row = synchronized(MediaLeaseRegistry.LOCK) {
+                                    val ready = dao.find(cameraId, imageId)
+                                    if (ready == null || ready.pinned ||
+                                        ready.state !in setOf("READY", "RECOVERED") ||
+                                        MediaLeaseRegistry.leased(imageId) ||
+                                        dao.markDeleting(cameraId, imageId) != 1) null
+                                    else ready.copy(state = "DELETING")
+                                }
+                                row != null && SnapshotRecovery.finishDeleting(
+                                    cameraId, filesDir, dao, row)
+                            } catch (_: Exception) { false }
+                            runOnUiThread {
+                                if (deleted) result.success("DELETED")
+                                else result.error("DELETE_BLOCKED",
+                                    "This image is protected, in use or unavailable.", null)
+                            }
+                        }, "a-nvr-image-delete").start()
+                    }
                     "startSavedCameraTest" -> {
                         val args = call.arguments as? Map<*, *>
                         val cameraId = args?.get("cameraId") as? String ?: ""
