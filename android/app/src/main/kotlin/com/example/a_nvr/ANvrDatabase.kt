@@ -5,13 +5,15 @@ import androidx.room.Database
 import androidx.room.AutoMigration
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /** Additive recording metadata; v1 camera rows survive the v1-to-v2 migration. */
 @Database(entities = [CameraEntity::class, RecorderIntentEntity::class,
     RecordingSessionEntity::class, RecordingSegmentEntity::class, RecordingGapEntity::class,
     RecordingBoundaryEntity::class, RecorderPolicyEntity::class,
     CameraCapabilityEntity::class, SnapshotEntity::class],
-    version = 9, exportSchema = true, autoMigrations = [
+    version = 10, exportSchema = true, autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7),
@@ -23,10 +25,22 @@ internal abstract class ANvrDatabase : RoomDatabase() {
 
     companion object {
         @Volatile private var instance: ANvrDatabase? = null
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE recorder_policy ADD COLUMN videoEnabled " +
+                    "INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE recorder_policy ADD COLUMN imageEnabled " +
+                    "INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE recorder_policy SET imageEnabled = 1 " +
+                    "WHERE snapshotIntervalSeconds IS NOT NULL")
+            }
+        }
 
         fun get(context: Context): ANvrDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext,
-                ANvrDatabase::class.java, "a_nvr.db").build().also { instance = it }
+                ANvrDatabase::class.java, "a_nvr.db")
+                .addMigrations(MIGRATION_9_10)
+                .build().also { instance = it }
         }
     }
 }

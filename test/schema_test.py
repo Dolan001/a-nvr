@@ -5,8 +5,12 @@ from pathlib import Path
 
 
 schema = json.loads(
+    Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/10.json").read_text()
+)
+prior_interval = json.loads(
     Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/9.json").read_text()
 )
+assert prior_interval["database"]["version"] == 9
 prior_image = json.loads(
     Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/8.json").read_text()
 )
@@ -39,7 +43,7 @@ prior_boundary = json.loads(
     Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/4.json").read_text()
 )
 assert prior_boundary["database"]["version"] == 4
-assert schema["database"]["version"] == 9
+assert schema["database"]["version"] == 10
 entities = {item["tableName"]: item for item in schema["database"]["entities"]}
 camera = entities["camera"]
 assert camera["createSql"] == previous["database"]["entities"][0]["createSql"]
@@ -63,7 +67,8 @@ assert {"cameraId", "sessionId", "previousSegmentId", "nextSegmentId",
         "sourceDtsDeltaUs", "decision"} <= boundary_columns
 policy_columns = {field["columnName"] for field in entities["recorder_policy"]["fields"]}
 assert {"cameraId", "segmentSeconds", "quotaBytes", "reserveBytes",
-        "retentionDays", "mode", "snapshotIntervalSeconds"} <= policy_columns
+        "retentionDays", "mode", "snapshotIntervalSeconds", "videoEnabled",
+        "imageEnabled"} <= policy_columns
 capability_columns = {field["columnName"] for field in entities["camera_capability"]["fields"]}
 assert {"cameraId", "checkedUtc", "connectionUpdatedUtc", "videoCodec",
         "width", "height", "estimatedBitrate", "mainOk"} <= capability_columns

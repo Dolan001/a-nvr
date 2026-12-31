@@ -592,15 +592,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(live, {'cameraId': cameraId});
     await tester.scrollUntilVisible(
-      find.text('Start Imou Ranger 2 continuous test'),
+      find.text('Start Imou Ranger 2 capture'),
       180,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.ensureVisible(
-      find.text('Start Imou Ranger 2 continuous test'),
+      find.text('Start Imou Ranger 2 capture'),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Start Imou Ranger 2 continuous test'));
+    await tester.tap(find.text('Start Imou Ranger 2 capture'));
     await tester.pumpAndSettle();
     expect(started, {'cameraId': cameraId});
     await tester.scrollUntilVisible(
@@ -774,19 +774,59 @@ void main() {
     await tester.pumpWidget(const ANvrApp());
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('Start Imou Ranger 2 continuous test'),
+      find.text('Start Imou Ranger 2 capture'),
       180,
       scrollable: find.byType(Scrollable).first,
     );
     final startButton = tester.widget<OutlinedButton>(
       find.widgetWithText(
         OutlinedButton,
-        'Start Imou Ranger 2 continuous test',
+        'Start Imou Ranger 2 capture',
       ),
     );
     expect(startButton.onPressed, isNull);
     expect(find.text('Capture mode: Off'), findsOneWidget);
     expect(starts, 0);
+  });
+
+  testWidgets('image-only camera can start without enabling video', (tester) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    Map<dynamic, dynamic>? started;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'listSavedCameras') {
+        return <Map<String, Object?>>[
+          {
+            'cameraId': cameraId,
+            'name': 'Imou Ranger 2',
+            'enabled': true,
+            'mode': 'CONTINUOUS',
+            'videoEnabled': false,
+            'imageEnabled': true,
+            'snapshotIntervalSeconds': 10,
+          },
+        ];
+      }
+      if (call.method == 'getContinuousStatus') {
+        return {'state': 'IMAGE_ONLY', 'active': true, 'readySegments': 0};
+      }
+      if (call.method == 'startContinuousRecording') {
+        started = call.arguments as Map;
+        return 'START_ACCEPTED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Start Imou Ranger 2 capture'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Capture mode: Scheduled images'), findsOneWidget);
+    await tester.tap(find.text('Start Imou Ranger 2 capture'));
+    await tester.pumpAndSettle();
+    expect(started, {'cameraId': cameraId});
   });
 
   testWidgets('recordings library pages and plays only the selected camera', (
@@ -1244,7 +1284,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('60 seconds').last);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Images during continuous recording'));
+    await tester.ensureVisible(find.text('Images'));
+    await tester.tap(find.text('Images'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Scheduled image interval'));
     await tester.tap(
       find.descendant(
         of: find.byType(DropdownButton<int>).at(1),
@@ -1264,6 +1307,8 @@ void main() {
       'retentionDays': 0,
       'mode': 'CONTINUOUS',
       'snapshotIntervalSeconds': 10,
+      'videoEnabled': true,
+      'imageEnabled': true,
     });
     await tester.tap(find.text('Off').last);
     await tester.pumpAndSettle();
@@ -1275,14 +1320,24 @@ void main() {
     await tester.tap(find.text('Enable age retention'));
     await tester.pumpAndSettle();
     expect(saved?['retentionDays'], 1);
+    await tester.scrollUntilVisible(
+      find.textContaining('Camera-event mode is unavailable'),
+      -160,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(
       find.textContaining('Camera-event mode is unavailable'),
       findsOneWidget,
     );
-    await tester.tap(find.text('Continuous video'));
+    await tester.tap(find.text('Continuous capture'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Off').last);
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Save recording settings'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Save recording settings'));
     await tester.pumpAndSettle();
     expect(saved?['mode'], 'OFF');

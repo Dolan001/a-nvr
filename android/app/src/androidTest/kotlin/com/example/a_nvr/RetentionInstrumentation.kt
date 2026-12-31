@@ -29,6 +29,8 @@ class RetentionInstrumentation : Instrumentation() {
     private var verifyActiveImouSnapshot = false
     private var verifyActiveSnapshotStop = false
     private var verifyIntervalImouSnapshot = false
+    private var verifyImageOnlyImou = false
+    private var verifyVideoOnlyImou = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
@@ -41,6 +43,8 @@ class RetentionInstrumentation : Instrumentation() {
         verifyActiveImouSnapshot = arguments?.getString("verifyActiveImouSnapshot") == "true"
         verifyActiveSnapshotStop = arguments?.getString("verifyActiveSnapshotStop") == "true"
         verifyIntervalImouSnapshot = arguments?.getString("verifyIntervalImouSnapshot") == "true"
+        verifyImageOnlyImou = arguments?.getString("verifyImageOnlyImou") == "true"
+        verifyVideoOnlyImou = arguments?.getString("verifyVideoOnlyImou") == "true"
         start()
     }
 
@@ -118,8 +122,27 @@ class RetentionInstrumentation : Instrumentation() {
         } else true
         if (verifyIntervalImouSnapshot) result.putString("intervalImage",
             if (intervalPassed) "PASS" else "FAIL")
+        val imageOnlyPassed = if (verifyImageOnlyImou) try {
+            checkImageOnlyImou(result)
+            true
+        } catch (failure: Throwable) {
+            result.putString("imageOnlyFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyImageOnlyImou) result.putString("imageOnly",
+            if (imageOnlyPassed) "PASS" else "FAIL")
+        val videoOnlyPassed = if (verifyVideoOnlyImou) try {
+            checkVideoOnlyImou(result)
+            true
+        } catch (failure: Throwable) {
+            result.putString("videoOnlyFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyVideoOnlyImou) result.putString("videoOnly",
+            if (videoOnlyPassed) "PASS" else "FAIL")
         finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed &&
-                imagePassed && activeImagePassed && stoppedImagePassed && intervalPassed)
+                imagePassed && activeImagePassed && stoppedImagePassed && intervalPassed &&
+                imageOnlyPassed && videoOnlyPassed)
             Activity.RESULT_OK else
             Activity.RESULT_CANCELED, result)
     }
@@ -354,6 +377,7 @@ class RetentionInstrumentation : Instrumentation() {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         try {
             recorder.savePolicy(original.copy(snapshotIntervalSeconds = 10,
+                imageEnabled = true,
                 updatedUtc = System.currentTimeMillis()))
             targetContext.startForegroundService(Intent(targetContext,
                 ContinuousRecordingService::class.java)
@@ -381,6 +405,106 @@ class RetentionInstrumentation : Instrumentation() {
             }
             result.putString("intervalSkipped",
                 ContinuousRecordingService.skippedImageIntervals.get().toString())
+        } finally {
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.STOP))
+            for (attempt in 0 until 200) {
+                if (ContinuousRecordingService.activeCameraId.get() == null) break
+                Thread.sleep(100)
+            }
+            recorder.savePolicy(original)
+            runOnMainSync { home.finish() }
+        }
+    }
+
+    private fun checkImageOnlyImou(result: Bundle) {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val database = ANvrDatabase.get(targetContext)
+        val cameraId = database.cameras().list()
+            .single { it.name == "Imou Ranger 2" }.id
+        val recorder = database.recorder()
+        val images = database.snapshots()
+        val original = recorder.policy(cameraId) ?: error("POLICY_NOT_SAVED")
+        val beforeImages = images.readyCount(cameraId)
+        val beforeVideo = recorder.readyCount(cameraId)
+        val startedUtc = System.currentTimeMillis()
+        val home = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            recorder.savePolicy(original.copy(mode = "CONTINUOUS", videoEnabled = false,
+                imageEnabled = true, snapshotIntervalSeconds = 10,
+                updatedUtc = System.currentTimeMillis()))
+            targetContext.startForegroundService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.START)
+                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId))
+            var imageOnlySeen = false
+            for (attempt in 0 until 400) {
+                if (recorder.intent(cameraId)?.state == "IMAGE_ONLY") {
+                    imageOnlySeen = true
+                    break
+                }
+                Thread.sleep(100)
+            }
+            check(imageOnlySeen)
+            for (attempt in 0 until 500) {
+                if (images.readyCount(cameraId) >= beforeImages + 2) break
+                Thread.sleep(100)
+            }
+            check(images.readyCount(cameraId) >= beforeImages + 2)
+            check(recorder.readyCount(cameraId) == beforeVideo)
+            val newImages = images.readyPage(cameraId, null, null, 100)
+                .filter { it.createdUtc >= startedUtc && it.source == "LIVE_RECORDER" }
+            check(newImages.size >= 2)
+            for (row in newImages.take(2)) {
+                val file = SnapshotRecovery.owned(cameraId, targetContext.filesDir,
+                    row.relativePath, false)
+                check(file != null && SnapshotRecovery.valid(file,
+                    row.width, row.height, row.byteSize))
+            }
+            result.putString("imageOnlyNewImages", newImages.size.toString())
+            result.putString("imageOnlyVideoUnchanged", "true")
+        } finally {
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.STOP))
+            for (attempt in 0 until 200) {
+                if (ContinuousRecordingService.activeCameraId.get() == null) break
+                Thread.sleep(100)
+            }
+            recorder.savePolicy(original)
+            runOnMainSync { home.finish() }
+        }
+    }
+
+    private fun checkVideoOnlyImou(result: Bundle) {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val database = ANvrDatabase.get(targetContext)
+        val cameraId = database.cameras().list()
+            .single { it.name == "Imou Ranger 2" }.id
+        val recorder = database.recorder()
+        val images = database.snapshots()
+        val original = recorder.policy(cameraId) ?: error("POLICY_NOT_SAVED")
+        val beforeImages = images.readyCount(cameraId)
+        val beforeVideo = recorder.readyCount(cameraId)
+        val home = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            recorder.savePolicy(original.copy(mode = "CONTINUOUS", videoEnabled = true,
+                imageEnabled = false, snapshotIntervalSeconds = 10, segmentSeconds = 30,
+                updatedUtc = System.currentTimeMillis()))
+            targetContext.startForegroundService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.START)
+                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId))
+            for (attempt in 0 until 900) {
+                if (recorder.readyCount(cameraId) > beforeVideo) break
+                Thread.sleep(100)
+            }
+            check(recorder.readyCount(cameraId) > beforeVideo)
+            check(images.readyCount(cameraId) == beforeImages)
+            result.putString("videoOnlyImagesUnchanged", "true")
         } finally {
             targetContext.startService(Intent(targetContext,
                 ContinuousRecordingService::class.java)
@@ -646,6 +770,23 @@ class RetentionInstrumentation : Instrumentation() {
             check(!CaptureModePolicy.canSave("CAMERA_EVENT"))
             check(CaptureModePolicy.continuousStartError("CAMERA_EVENT") ==
                 "EVENT_SOURCE_UNVERIFIED")
+            val configured = dao.policy(cameraId)!!.copy(mode = "CONTINUOUS")
+            check(CaptureModePolicy.continuousStartError(configured) == null)
+            check(CaptureModePolicy.continuousStartError(configured.copy(
+                videoEnabled = false, imageEnabled = false)) == "NO_AUTOMATIC_OUTPUT")
+            check(CaptureModePolicy.continuousStartError(configured.copy(
+                videoEnabled = false, imageEnabled = true,
+                snapshotIntervalSeconds = null)) == "NO_AUTOMATIC_OUTPUT")
+            check(CaptureModePolicy.continuousStartError(configured.copy(
+                videoEnabled = false, imageEnabled = true,
+                snapshotIntervalSeconds = 10)) == null)
+            val imageIntent = RecorderIntentEntity(cameraId, true, "CONTINUOUS",
+                "IMAGE_ONLY", "synthetic-session", null, null, null, 1)
+            check(!CaptureModePolicy.interruptedVideoOutput(imageIntent))
+            check(CaptureModePolicy.interruptedVideoOutput(imageIntent.copy(
+                state = "WRITING_UNVERIFIED")))
+            check(CaptureModePolicy.interruptedVideoOutput(imageIntent.copy(
+                state = "RECONNECT_WAIT", lastDurableEndUtc = 2)))
             val oldest = addSyntheticSegment(root, dao, cameraId, 1, false)
             val pinned = addSyntheticSegment(root, dao, cameraId, 2, true)
             val leased = addSyntheticSegment(root, dao, cameraId, 3, false)

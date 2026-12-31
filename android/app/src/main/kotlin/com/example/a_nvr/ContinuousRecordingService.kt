@@ -115,6 +115,7 @@ internal class ContinuousRecordingService : Service() {
         var lastSourceDtsUs: Long? = null
         var lastPublishedSegmentId: String? = null
         var gapPending = true
+        var videoMode = true
         var finalCode = "FAILED"
         var secretBytes: ByteArray? = null
         val wakeLock = getSystemService(PowerManager::class.java)
@@ -149,9 +150,12 @@ internal class ContinuousRecordingService : Service() {
             if (!RecorderPolicyRules.valid(policy.segmentSeconds, policy.quotaBytes,
                     policy.reserveBytes, policy.retentionDays))
                 throw RecorderFailure("INVALID_POLICY")
-            CaptureModePolicy.continuousStartError(policy.mode)?.let {
+            CaptureModePolicy.continuousStartError(policy)?.let {
                 throw RecorderFailure(it)
             }
+            videoMode = policy.videoEnabled
+            if (!videoMode) getSystemService(NotificationManager::class.java)
+                .notify(NOTIFICATION_ID, notification("Saving scheduled camera images"))
             val old = dao.intent(cameraId)
             if (!RecorderRecovery.reconcile(cameraId, filesDir, dao))
                 throw RecorderFailure("RECOVERY_REQUIRED")
@@ -166,7 +170,8 @@ internal class ContinuousRecordingService : Service() {
                         val evidenceEnd = listOfNotNull(old.lastDurableEndUtc,
                             dao.newestReadySegment(cameraId)?.endUtc).maxOrNull()
                         val gapStart = evidenceEnd ?: old.updatedUtc
-                        if (startedUtc > gapStart) {
+                        if (CaptureModePolicy.interruptedVideoOutput(old) &&
+                            startedUtc > gapStart) {
                             dao.insertGap(RecordingGapEntity(UUID.randomUUID().toString(),
                                 cameraId, previous.id, gapStart, startedUtc,
                                 "PROCESS_INTERRUPTED", "UNCERTAIN"))
@@ -181,7 +186,7 @@ internal class ContinuousRecordingService : Service() {
                     "CONTINUOUS", "CONNECTING", sessionId, null, null, null, startedUtc))
                 else dao.updateIntent(cameraId, true, "CONNECTING", sessionId, null, startedUtc)
             }
-            policy.snapshotIntervalSeconds?.let { seconds ->
+            policy.snapshotIntervalSeconds?.takeIf { policy.imageEnabled }?.let { seconds ->
                 if (!SnapshotIntervalPolicy.valid(seconds))
                     throw RecorderFailure("INVALID_IMAGE_INTERVAL")
                 intervalWorker = Thread({ runImageIntervals(cameraId, seconds) },
@@ -208,10 +213,20 @@ internal class ContinuousRecordingService : Service() {
                         if (opened != 0) throw RecorderFailure(
                             if (opened == -3) "UNSUPPORTED_CODEC" else "RTSP_OPEN_FAILED")
                     }
+                    if (!videoMode) {
+                        dao.checkpoint(cameraId, "IMAGE_ONLY", System.currentTimeMillis(),
+                            null, null, System.currentTimeMillis())
+                        val monitored = ContinuousNativeWriter.monitorImages(handle, 30)
+                        if (monitored == 3) throw RecorderFailure("SOURCE_INTERRUPTED")
+                        if (monitored != 0 && !(monitored == 1 && stopRequested.get()))
+                            throw RecorderFailure("IMAGE_MONITOR_FAILED")
+                        failureCount = 0
+                        continue
+                    }
                     writeOneSegment(cameraId, sessionId, lastDurableEndUtc, policy)
                 } catch (failure: RecorderFailure) {
                     closeNative()
-                    gapPending = true
+                    gapPending = videoMode
                     lastSourceDtsUs = null
                     if (stopRequested.get()) break
                     if (failure.code in setOf("STORAGE_LOW", "VALIDATION_FAILED",
@@ -285,7 +300,7 @@ internal class ContinuousRecordingService : Service() {
                 database.runInTransaction {
                     val now = System.currentTimeMillis()
                     val gapStart = lastDurableEndUtc ?: startedUtc
-                    if ((finalCode != "STOPPED" || gapPending) && now > gapStart &&
+                    if (videoMode && (finalCode != "STOPPED" || gapPending) && now > gapStart &&
                         dao.session(cameraId, sessionId) != null) {
                         dao.insertGap(RecordingGapEntity(UUID.randomUUID().toString(), cameraId,
                             sessionId, gapStart, now,
@@ -527,7 +542,7 @@ internal class ContinuousRecordingService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle("A-NVR recording")
+            .setContentTitle("A-NVR capture")
             .setContentText(message)
             .setContentIntent(open)
             .addAction(android.R.drawable.ic_media_pause, "Stop", stop)

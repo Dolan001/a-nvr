@@ -57,7 +57,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   String _eventProbeFeedback = '';
   String _standardOnvifFeedback = '';
   String _saveFeedback = '';
-  List<({String cameraId, String name, bool enabled, String mode})>
+  List<({String cameraId, String name, bool enabled, String mode,
+    bool videoEnabled, bool imageEnabled, int? imageInterval})>
   _savedCameras = [];
   final Map<String, String> _continuousStates = {};
   final Map<String, int> _readySegmentCounts = {};
@@ -104,6 +105,12 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
                 mode: row['mode'] is String
                     ? row['mode'] as String
                     : 'CONTINUOUS',
+                videoEnabled: row['videoEnabled'] is bool
+                    ? row['videoEnabled'] as bool : true,
+                imageEnabled: row['imageEnabled'] is bool
+                    ? row['imageEnabled'] as bool : false,
+                imageInterval: row['snapshotIntervalSeconds'] is int
+                    ? row['snapshotIntervalSeconds'] as int : null,
               ),
             )
             .toList(),
@@ -216,6 +223,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
         'CONNECTING',
         'WRITING_UNVERIFIED',
         'RECORDING',
+        'IMAGE_ONLY',
         'RECONNECT_WAIT',
         'STOPPING',
         'STOPPED',
@@ -239,6 +247,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
         'SOURCE_INTERRUPTED',
         'SESSION_QUOTA_REACHED',
         'STORAGE_QUOTA_BLOCKED',
+        'IMAGE_MONITOR_FAILED',
+        'NO_AUTOMATIC_OUTPUT',
       };
       final reported = status?['state'];
       final count = status?['readySegments'];
@@ -1203,7 +1213,9 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             Text(
               'Capture mode: ${switch (camera.mode) {
                 'OFF' => 'Off',
-                'CONTINUOUS' => 'Continuous video',
+                'CONTINUOUS' => camera.videoEnabled
+                    ? (camera.imageEnabled ? 'Video and images' : 'Continuous video')
+                    : (camera.imageEnabled ? 'Scheduled images' : 'No output'),
                 _ => 'Unavailable',
               }}',
             ),
@@ -1229,7 +1241,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             ),
             OutlinedButton(
               onPressed:
-                  camera.enabled && !_snapshotPending.contains(camera.cameraId)
+                  camera.enabled &&
+                  !_snapshotPending.contains(camera.cameraId)
                   ? () => _captureSavedSnapshot(camera.cameraId)
                   : null,
               child: Text('Capture one ${camera.name} image'),
@@ -1249,10 +1262,11 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               child: Text('Browse ${camera.name} images'),
             ),
             OutlinedButton(
-              onPressed: camera.enabled && camera.mode == 'CONTINUOUS'
+              onPressed: camera.enabled && camera.mode == 'CONTINUOUS' &&
+                  (camera.videoEnabled || (camera.imageEnabled && camera.imageInterval != null))
                   ? () => _startContinuous(camera.cameraId)
                   : null,
-              child: Text('Start ${camera.name} continuous test'),
+              child: Text('Start ${camera.name} capture'),
             ),
             OutlinedButton(
               onPressed: () => _stopContinuous(camera.cameraId),

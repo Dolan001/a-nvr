@@ -15,6 +15,8 @@ internal object ContinuousNativeWriter {
     /** 0=keyframe rotation, 1=Stop, 2=keyframe deadline, 3=source disconnect. */
     external fun writeSegment(handle: Long, partPath: String, seconds: Int,
         reserveBytes: Long): Int
+    /** Image-only stream monitor: no MKV file is opened or written. */
+    external fun monitorImages(handle: Long, seconds: Int): Int
     /** Receipt first/last UTC ms, source PTS span us, packets, source DTS first/last us. */
     external fun stats(handle: Long): LongArray?
     /** Returns 0 when one bounded still-image request joins this RTSP session. */

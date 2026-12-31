@@ -120,10 +120,14 @@ class MainActivity : FlutterActivity() {
                                         throw IllegalStateException("Credential reconciliation failed")
                                     }
                                     rows.map {
+                                        val policy = database.recorder().policy(it.id)
                                         mapOf("cameraId" to it.id, "name" to it.name,
                                             "enabled" to it.enabled,
-                                            "mode" to (database.recorder().policy(it.id)?.mode
-                                                ?: "CONTINUOUS"))
+                                            "mode" to (policy?.mode ?: "CONTINUOUS"),
+                                            "videoEnabled" to (policy?.videoEnabled ?: true),
+                                            "imageEnabled" to (policy?.imageEnabled ?: false),
+                                            "snapshotIntervalSeconds" to
+                                                policy?.snapshotIntervalSeconds)
                                     }
                                 }
                             } catch (_: Exception) { null }
@@ -634,7 +638,7 @@ class MainActivity : FlutterActivity() {
                                 val camera = database.cameras().find(cameraId)
                                 if (camera == null || !camera.enabled) "CAMERA_UNAVAILABLE"
                                 else CaptureModePolicy.continuousStartError(
-                                    database.recorder().policy(cameraId)?.mode ?: "CONTINUOUS")
+                                    database.recorder().policy(cameraId))
                                     ?: "OK"
                             } catch (_: Exception) { "STORAGE_ERROR" }
                             runOnUiThread {
@@ -689,7 +693,8 @@ class MainActivity : FlutterActivity() {
                                 val running = ContinuousRecordingService.activeCameraId.get() == cameraId
                                 val state = if (running && saved == null) "CONNECTING"
                                     else if (!running && saved?.state in setOf("CONNECTING",
-                                        "WRITING_UNVERIFIED", "RECONNECT_WAIT", "RECORDING", "STOPPING"))
+                                        "WRITING_UNVERIFIED", "RECONNECT_WAIT", "RECORDING",
+                                        "IMAGE_ONLY", "STOPPING"))
                                     "INTERRUPTED" else saved?.state ?: "IDLE"
                                 val latestSessionId = dao.latestSession(cameraId)?.id
                                 mapOf("state" to state, "active" to running,
@@ -734,6 +739,8 @@ class MainActivity : FlutterActivity() {
                                     mapOf("segmentSeconds" to (saved?.segmentSeconds ?: 60),
                                         "mode" to (saved?.mode ?: "CONTINUOUS"),
                                         "snapshotIntervalSeconds" to saved?.snapshotIntervalSeconds,
+                                        "videoEnabled" to (saved?.videoEnabled ?: true),
+                                        "imageEnabled" to (saved?.imageEnabled ?: false),
                                         "quotaBytes" to (saved?.quotaBytes ?: quota),
                                         "retentionDays" to saved?.retentionDays,
                                         "reserveBytes" to (saved?.reserveBytes ?: reserve),
@@ -759,6 +766,8 @@ class MainActivity : FlutterActivity() {
                         val retentionDays = if (ageValue == null || ageValue == 0) null
                             else (ageValue as? Number)?.toInt() ?: -1
                         val requestedMode = args?.get("mode") as? String
+                        val requestedVideo = args?.get("videoEnabled") as? Boolean
+                        val requestedImage = args?.get("imageEnabled") as? Boolean
                         val intervalProvided = args?.containsKey("snapshotIntervalSeconds") == true
                         val intervalValue = args?.get("snapshotIntervalSeconds")
                         val intervalSeconds = when (intervalValue) {
@@ -799,6 +808,8 @@ class MainActivity : FlutterActivity() {
                                     val mode = requestedMode ?: prior?.mode ?: "CONTINUOUS"
                                     val selectedInterval = if (intervalProvided) intervalSeconds
                                         else prior?.snapshotIntervalSeconds
+                                    val videoEnabled = requestedVideo ?: prior?.videoEnabled ?: true
+                                    val imageEnabled = requestedImage ?: prior?.imageEnabled ?: false
                                     val volume = StatFs(filesDir.absolutePath)
                                     val reserve = RecorderPolicyRules.defaultReserveBytes(
                                         volume.totalBytes)
@@ -813,7 +824,7 @@ class MainActivity : FlutterActivity() {
                                         database.recorder().savePolicy(RecorderPolicyEntity(
                                             cameraId, seconds, quotaBytes, reserve, retentionDays,
                                             System.currentTimeMillis(), mode,
-                                            selectedInterval))
+                                            selectedInterval, videoEnabled, imageEnabled))
                                         true
                                     }
                                 }

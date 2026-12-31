@@ -239,6 +239,31 @@ done:
     return result;
 }
 
+// Image-only mode consumes compressed packets without opening a video file.
+// A requested still is decoded by the separate bounded ActiveSnapshot worker.
+static int monitor_images(ContinuousHandle *handle, int seconds) {
+    if (!handle->input || seconds != 30 || handle->cancelled.load()) return -1;
+    AVPacket *packet = av_packet_alloc();
+    if (!packet) return -2;
+    const int64_t end_us = av_gettime_relative() + int64_t(seconds) * 1000000;
+    int result = 0;
+    while (!handle->cancelled.load() && av_gettime_relative() < end_us) {
+        handle->deadline_us = av_gettime_relative() + 10000000;
+        if (av_read_frame(handle->input, packet) < 0) {
+            result = 3;
+            break;
+        }
+        if (packet->stream_index == handle->video_index) {
+            const int64_t received_utc_ms = av_gettime() / 1000;
+            std::lock_guard<std::mutex> lock(handle->snapshot_mutex);
+            active_snapshot_offer(handle->snapshot, packet, received_utc_ms);
+        }
+        av_packet_unref(packet);
+    }
+    av_packet_free(&packet);
+    return handle->cancelled.load() ? 1 : result;
+}
+
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_example_a_1nvr_ContinuousNativeWriter_create(JNIEnv *, jobject) {
     return reinterpret_cast<jlong>(new ContinuousHandle());
@@ -267,6 +292,16 @@ Java_com_example_a_1nvr_ContinuousNativeWriter_writeSegment(JNIEnv *env, jobject
     const int result = path ? write_segment(handle, path, seconds,
                                            reserve_bytes) : -2;
     if (path) env->ReleaseStringUTFChars(jpath, path);
+    handle->running = false;
+    return result;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_example_a_1nvr_ContinuousNativeWriter_monitorImages(JNIEnv *, jobject,
+    jlong value, jint seconds) {
+    auto *handle = reinterpret_cast<ContinuousHandle *>(value);
+    if (!handle || handle->running.exchange(true)) return -1;
+    const int result = monitor_images(handle, seconds);
     handle->running = false;
     return result;
 }

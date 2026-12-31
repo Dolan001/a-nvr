@@ -8,12 +8,24 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 | 0 | BLOCKED | Owner identified the played Imou view; fresh S10e tests passed bounded capture, route source check, metadata, visual playback, short locked-screen capture and explicit Stop. Long background/event/dual-camera/offline gates remain unverified |
 | 1 | IN PROGRESS | Saved Imou setup and bounded saved-ID capture passed on the S10e; versioned bridge and full setup lifecycle remain open |
 | 2 | IN PROGRESS | Early native continuous service built and installed; owner confirmed STOPPED and playback after both the first run (2 verified segments) and the locked run (17 verified segments). Recovery and retention gates remain open |
-| 3 | IN PROGRESS | Camera-scoped video and image lists and one-shot Imou JPEG viewing exist; Home Live Grid, interval images and complete offline library remain open |
+| 3 | IN PROGRESS | Camera-scoped video and image lists, manual and interval Imou JPEGs, and image-only capture passed bounded device checks; Home Live Grid and complete offline library remain open |
 | 4 | NOT RUN | pending |
 | 5–6 | DEFERRED | optional |
 
 ## Current next action
 Imou continuous foundation implementation is in progress by explicit owner direction (ADR-025), while Phase 0 stays BLOCKED. Keep the private `.mkv.part` files untrusted; fresh clips passed bounded native capture, socket source check, metadata and owner-observed visual playback on the S10e, including 5-minute and 30-minute locked-screen runs, one task-swipe and one no-WAN Wi-Fi capture. Explicit Stop and controlled process-death classification passed; seeking and file repair remain unverified. Imou's bounded live preview and a five-minute main-record/substream-preview overlap passed with owner-observed moving video and playback; using the main stream for both failed with `SHORT_CAPTURE`. Meari local access is deferred by the owner; Meari and dual-camera gates remain BLOCKED. Imou's camera-native event capability remains unknown after HTTP, multicast and selected-camera unicast probes. Manual phone hotspot moved to future development in docs/18_WIFI_ONLY_SCOPE.md and is no longer a P0 gate. The S10e has no SIM or household mobile-data connection, so the mobile-data-on route test needs a different device/service. The one-shot service does not publish completed recordings; no production recording claim is made.
+
+## Imou output switches and image-only capture — 31 December 2026
+
+Room v10 adds independent per-camera Video and Images automatic-output switches. Migration preserves video on and enables Images for policies that already had an interval. Manual image capture remains an explicit action independent of the automatic Images switch. Native Start rejects a CONTINUOUS policy with neither video nor a scheduled image output. For image-only mode, the native foreground service keeps the saved camera's RTSP session open, consumes compressed packets, and captures scheduled JPEGs without writing idle video or creating a video gap. Stop and reconnect remain bounded by the existing service path.
+
+| Check | Status | Evidence / remaining work |
+|---|---|---|
+| Room schema and policy checks | PASS | `python3 test/schema_test.py` and in-memory Room policy and interruption-classification checks in `RetentionInstrumentation` exited 0. Updating the existing S10e install from v9 to v10 retained its saved Imou setup; the device image-only test passed after migration. A migration fixture with an existing non-null interval was NOT RUN. |
+| Image-only foreground capture | PASS (bounded S10e) | `adb shell am instrument -w -e verifyImageOnlyImou true ...RetentionInstrumentation` returned `imageOnly=PASS`, `imageOnlyNewImages=2`, `imageOnlyVideoUnchanged=true`, `retention=PASS`, code -1. A second run with `adb shell input keyevent 223` confirmed `mWakefulness=Dozing` during the run and returned the same results. The instrumented test restores the original policy and does not export media. This proves two valid private JPEGs and no new READY video segments during the bounded run, not long-duration reliability. |
+| Build and Flutter UI | PASS | Offline JDK 17 arm64 `assembleDebug assembleDebugAndroidTest`, 16 KB `zipalign`, `flutter analyze`, and `flutter test --reporter expanded` (45/45) exited 0. The widget suite initially failed on newly offscreen assertions; scrolling to the controls fixed it. The added widget test checks the image-only Start path. |
+| Video-only after switch migration | PASS (bounded S10e) | With Video on, Images off and a stored 10-second interval, `-e verifyVideoOnlyImou true` returned `videoOnly=PASS`, `videoOnlyImagesUnchanged=true`, `retention=PASS`, code -1 after a new verified 30-second segment. The instrumentation restored the prior policy. |
+| Longer image-only/background and load | NOT RUN | Bounded locked-screen JPEG capture passed; extended background and resource tests remain excluded for now by owner direction. |
 
 ## Imou one-shot JPEG and image ownership — 31 December 2026
 

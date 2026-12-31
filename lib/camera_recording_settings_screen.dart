@@ -35,6 +35,8 @@ class _CameraRecordingSettingsScreenState
   int _availableBytes = 0;
   int _reserveBytes = 0;
   String _mode = 'CONTINUOUS';
+  bool _videoEnabled = true;
+  bool _imageEnabled = false;
   bool _busy = true;
   String _message = '';
 
@@ -59,6 +61,8 @@ class _CameraRecordingSettingsScreenState
       final age = raw?['retentionDays'];
       final mode = raw?['mode'] ?? 'CONTINUOUS';
       final imageInterval = raw?['snapshotIntervalSeconds'];
+      final videoEnabled = raw?['videoEnabled'] ?? true;
+      final imageEnabled = raw?['imageEnabled'] ?? false;
       if (seconds is! int ||
           !_segmentChoices.contains(seconds) ||
           quota is! int ||
@@ -67,6 +71,8 @@ class _CameraRecordingSettingsScreenState
           reserve is! int ||
           (age != null && (age is! int || !_ageChoices.contains(age))) ||
           mode is! String ||
+          videoEnabled is! bool ||
+          imageEnabled is! bool ||
           (imageInterval != null &&
               (imageInterval is! int ||
                   !_imageIntervalChoices.contains(imageInterval))) ||
@@ -82,6 +88,8 @@ class _CameraRecordingSettingsScreenState
         _availableBytes = available;
         _reserveBytes = reserve;
         _mode = mode;
+        _videoEnabled = videoEnabled;
+        _imageEnabled = imageEnabled;
         _imageIntervalSeconds = imageInterval is int ? imageInterval : 0;
         _busy = false;
       });
@@ -159,6 +167,8 @@ class _CameraRecordingSettingsScreenState
             'retentionDays': _ageDays,
             'mode': _mode,
             'snapshotIntervalSeconds': _imageIntervalSeconds,
+            'videoEnabled': _videoEnabled,
+            'imageEnabled': _imageEnabled,
           })
           .timeout(const Duration(seconds: 8));
       if (!mounted) return;
@@ -196,7 +206,7 @@ class _CameraRecordingSettingsScreenState
                 DropdownMenuItem(value: 'OFF', child: Text('Off')),
                 DropdownMenuItem(
                   value: 'CONTINUOUS',
-                  child: Text('Continuous video'),
+                  child: Text('Continuous capture'),
                 ),
               ],
               onChanged: _busy
@@ -208,6 +218,20 @@ class _CameraRecordingSettingsScreenState
               'camera-origin event source. It will never fall back to motion '
               'inferred from the video.',
             ),
+            SwitchListTile(
+              title: const Text('Video'),
+              subtitle: const Text('Save continuous video segments'),
+              value: _videoEnabled,
+              onChanged: _busy ? null : (value) => setState(() => _videoEnabled = value),
+            ),
+            SwitchListTile(
+              title: const Text('Images'),
+              subtitle: const Text('Save scheduled camera images; manual capture is separate'),
+              value: _imageEnabled,
+              onChanged: _busy ? null : (value) => setState(() => _imageEnabled = value),
+            ),
+            if (!_videoEnabled && (!_imageEnabled || _imageIntervalSeconds == 0))
+              const Text('To start image-only capture, enable Images and choose an interval.'),
             const Text('Segment target (keyframe aligned)'),
             DropdownButton<int>(
               value: _segmentSeconds,
@@ -223,7 +247,7 @@ class _CameraRecordingSettingsScreenState
                   ? null
                   : (value) => setState(() => _segmentSeconds = value),
             ),
-            const Text('Images during continuous recording'),
+            const Text('Scheduled image interval'),
             DropdownButton<int>(
               value: _imageIntervalSeconds,
               items: _imageIntervalChoices
@@ -234,13 +258,13 @@ class _CameraRecordingSettingsScreenState
                     ),
                   )
                   .toList(),
-              onChanged: _busy
+              onChanged: _busy || !_imageEnabled
                   ? null
                   : (value) =>
                         setState(() => _imageIntervalSeconds = value ?? 0),
             ),
             const Text(
-              'A-NVR saves images only while this camera is actively recording. '
+              'A-NVR saves images while this camera is actively capturing. '
               'Missed intervals are skipped, not queued.',
             ),
             const Text('Rolling quota for this camera'),
