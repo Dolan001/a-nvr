@@ -20,6 +20,10 @@ import java.io.File
 import java.net.Inet4Address
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import kotlin.math.min
 import kotlin.random.Random
@@ -31,10 +35,13 @@ internal class ContinuousRecordingService : Service() {
     companion object {
         const val START = "com.example.a_nvr.CONTINUOUS_START"
         const val STOP = "com.example.a_nvr.CONTINUOUS_STOP"
+        const val SNAPSHOT = "com.example.a_nvr.CONTINUOUS_SNAPSHOT"
         const val CAMERA_ID = "cameraId"
+        const val IMAGE_ID = "imageId"
         private const val CHANNEL = "continuous_recording"
         private const val NOTIFICATION_ID = 1002
         val activeCameraId = AtomicReference<String?>(null)
+        val activeSnapshotId = AtomicReference<String?>(null)
         val cameraSetupUpdatePending = AtomicBoolean(false)
         val cameraSetupLock = Any()
     }
@@ -52,6 +59,17 @@ internal class ContinuousRecordingService : Service() {
             return START_NOT_STICKY
         }
         val cameraId = intent?.getStringExtra(CAMERA_ID) ?: ""
+        if (intent?.action == SNAPSHOT) {
+            val imageId = intent.getStringExtra(IMAGE_ID) ?: ""
+            if (activeCameraId.get() == cameraId &&
+                CameraSecretEnvelope.isValidCameraId(cameraId) &&
+                CameraSecretEnvelope.isValidCameraId(imageId) &&
+                activeSnapshotId.compareAndSet(null, imageId)) {
+                Thread({ captureActiveSnapshot(cameraId, imageId) },
+                    "a-nvr-active-image").start()
+            }
+            return START_NOT_STICKY
+        }
         if (intent?.action != START || !CameraSecretEnvelope.isValidCameraId(cameraId)) {
             stopSelf(startId)
             return START_NOT_STICKY
@@ -343,6 +361,91 @@ internal class ContinuousRecordingService : Service() {
                 ContinuousNativeWriter.destroy(handle)
                 handle = 0L
             }
+        }
+    }
+
+    private fun captureActiveSnapshot(cameraId: String, imageId: String) {
+        var inserted = false
+        var resultCode = "SNAPSHOT_FAILED"
+        try {
+            val database = ANvrDatabase.get(applicationContext)
+            val dao = database.snapshots()
+            if (!SnapshotRecovery.reconcile(cameraId, filesDir, dao))
+                throw RecorderFailure("RECOVERY_REQUIRED")
+            val now = System.currentTimeMillis()
+            val day = SimpleDateFormat("yyyy/MM/dd", Locale.ROOT).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.format(Date(now))
+            val relative = "media/v1/$cameraId/image/$day/${now}_$imageId.jpg.part"
+            val part = SnapshotRecovery.owned(cameraId, filesDir, relative, true)
+                ?: throw RecorderFailure("PATH_INVALID")
+            dao.insert(SnapshotEntity(imageId, cameraId,
+                database.recorder().intent(cameraId)?.activeSessionId,
+                relative, "WRITING", now, 0, 0, 0, false,
+                "LIVE_RECORDER", now, null))
+            inserted = true
+            if (stopRequested.get() || activeCameraId.get() != cameraId)
+                throw RecorderFailure("RECORDER_NOT_ACTIVE")
+            val recordingPolicy = database.recorder().policy(cameraId)
+            val storage = StatFs(filesDir.absolutePath)
+            val reserve = recordingPolicy?.reserveBytes ?:
+                RecorderPolicyRules.defaultReserveBytes(storage.totalBytes)
+            val quota = recordingPolicy?.quotaBytes ?:
+                RecorderPolicyRules.defaultQuotaBytes(storage.availableBytes, reserve)
+            if (storage.availableBytes < reserve + 8_388_608 ||
+                database.recorder().ownedBytes(cameraId) + dao.ownedBytes(cameraId) +
+                8_388_608 > quota) throw RecorderFailure("STORAGE_QUOTA_BLOCKED")
+            if (!part.parentFile!!.isDirectory && !part.parentFile!!.mkdirs())
+                throw RecorderFailure("STORAGE_UNAVAILABLE")
+            val accepted = synchronized(handleLock) {
+                if (handle == 0L) -1
+                else ContinuousNativeWriter.requestSnapshot(handle, part.absolutePath)
+            }
+            if (accepted != 0) throw RecorderFailure("RECORDER_SOURCE_NOT_READY")
+            var native: LongArray? = null
+            val deadline = android.os.SystemClock.elapsedRealtime() + 12_000L
+            while (!stopRequested.get() &&
+                android.os.SystemClock.elapsedRealtime() < deadline) {
+                native = synchronized(handleLock) {
+                    if (handle == 0L) null
+                    else ContinuousNativeWriter.snapshotResult(handle)
+                }
+                if (native == null) throw RecorderFailure("RECORDER_SOURCE_LOST")
+                if (native.size != 5) throw RecorderFailure("NATIVE_UNAVAILABLE")
+                if (native[0] != 0L) break
+                try { Thread.sleep(100) } catch (_: InterruptedException) {
+                    throw RecorderFailure("CANCELLED")
+                }
+            }
+            if (stopRequested.get()) throw RecorderFailure("CANCELLED")
+            if (native == null || native[0] != 1L)
+                throw RecorderFailure(if (native == null || native[0] == 0L)
+                    "KEYFRAME_TIMEOUT" else "JPEG_CAPTURE_FAILED")
+            val width = native[1].toInt()
+            val height = native[2].toInt()
+            val capturedUtc = native[3]
+            val bytes = native[4]
+            if (!SnapshotRecovery.valid(part, width, height, bytes))
+                throw RecorderFailure("JPEG_VALIDATION_FAILED")
+            if (dao.finalizing(cameraId, imageId, capturedUtc, bytes, width, height) != 1)
+                throw RecorderFailure("DB_STATE_FAILED")
+            val final = File(part.path.removeSuffix(".part"))
+            Files.move(part.toPath(), final.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            SnapshotRecovery.syncDirectory(final.parentFile!!)
+            if (dao.ready(cameraId, imageId,
+                    final.relativeTo(filesDir.canonicalFile).path) != 1)
+                throw RecorderFailure("DB_STATE_FAILED")
+            resultCode = "READY"
+        } catch (failure: RecorderFailure) {
+            resultCode = failure.code
+        } catch (_: Exception) {
+            resultCode = "SNAPSHOT_FAILED"
+        } finally {
+            if (inserted && resultCode != "READY") try {
+                ANvrDatabase.get(applicationContext).snapshots()
+                    .quarantine(cameraId, imageId, resultCode)
+            } catch (_: Exception) { }
+            activeSnapshotId.compareAndSet(imageId, null)
         }
     }
 

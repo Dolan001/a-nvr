@@ -1,10 +1,12 @@
 #include <jni.h>
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <fcntl.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
 #include "phase0_completion.h"
+#include "active_snapshot.h"
 
 extern "C" {
 #include <libavcodec/codec_id.h>
@@ -25,6 +27,8 @@ struct ContinuousHandle {
     int video_index = -1;
     int64_t pending_receive_utc_ms = 0;
     int64_t evidence[6] = {};
+    std::mutex snapshot_mutex;
+    ActiveSnapshot *snapshot = nullptr;
 };
 
 static int interrupted(void *opaque) {
@@ -157,6 +161,10 @@ static int write_segment(ContinuousHandle *handle, const char *path,
             break;
         }
         if (first_packet_us == 0) first_packet_us = now;
+        {
+            std::lock_guard<std::mutex> lock(handle->snapshot_mutex);
+            active_snapshot_offer(handle->snapshot, packet, received_utc_ms);
+        }
         const AVStream *source = handle->input->streams[handle->video_index];
         const int64_t pts = packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts;
         const int64_t source_pts_us = pts == AV_NOPTS_VALUE ? 0 :
@@ -277,7 +285,52 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_example_a_1nvr_ContinuousNativeWriter_cancel(JNIEnv *, jobject,
     jlong value) {
     auto *handle = reinterpret_cast<ContinuousHandle *>(value);
-    if (handle) handle->cancelled = true;
+    if (handle) {
+        handle->cancelled = true;
+        std::lock_guard<std::mutex> lock(handle->snapshot_mutex);
+        active_snapshot_cancel(handle->snapshot);
+    }
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_example_a_1nvr_ContinuousNativeWriter_requestSnapshot(JNIEnv *env,
+    jobject, jlong value, jstring jpath) {
+    auto *handle = reinterpret_cast<ContinuousHandle *>(value);
+    if (!handle || !jpath || handle->cancelled.load()) return -1;
+    const char *path = env->GetStringUTFChars(jpath, nullptr);
+    if (!path) return -2;
+    int result = -1;
+    {
+        std::lock_guard<std::mutex> lock(handle->snapshot_mutex);
+        if (handle->input && handle->video_index >= 0) {
+            int64_t previous[5] = {};
+            active_snapshot_result(handle->snapshot, previous);
+            if (handle->snapshot && previous[0] == 0) result = -1;
+            else {
+                active_snapshot_destroy(handle->snapshot);
+                handle->snapshot = active_snapshot_start(
+                    handle->input->streams[handle->video_index]->codecpar, path);
+                result = handle->snapshot ? 0 : -2;
+            }
+        }
+    }
+    env->ReleaseStringUTFChars(jpath, path);
+    return result;
+}
+
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_com_example_a_1nvr_ContinuousNativeWriter_snapshotResult(JNIEnv *env,
+    jobject, jlong value) {
+    auto *handle = reinterpret_cast<ContinuousHandle *>(value);
+    if (!handle) return nullptr;
+    int64_t result[5] = {};
+    {
+        std::lock_guard<std::mutex> lock(handle->snapshot_mutex);
+        active_snapshot_result(handle->snapshot, result);
+    }
+    jlongArray output = env->NewLongArray(5);
+    if (output) env->SetLongArrayRegion(output, 0, 5, result);
+    return output;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -285,6 +338,11 @@ Java_com_example_a_1nvr_ContinuousNativeWriter_destroy(JNIEnv *, jobject,
     jlong value) {
     auto *handle = reinterpret_cast<ContinuousHandle *>(value);
     if (handle && !handle->running.load()) {
+        {
+            std::lock_guard<std::mutex> lock(handle->snapshot_mutex);
+            active_snapshot_destroy(handle->snapshot);
+            handle->snapshot = nullptr;
+        }
         close_input(handle);
         delete handle;
     }

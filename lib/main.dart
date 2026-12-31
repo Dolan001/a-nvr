@@ -1234,9 +1234,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
                   : null,
               child: Text('Capture one ${camera.name} image'),
             ),
-            const Text(
-              'Manual image capture currently needs the continuous recorder stopped.',
-            ),
+            const Text('Manual image capture uses the saved camera stream.'),
             if (_snapshotFeedback[camera.cameraId]?.isNotEmpty == true)
               Text(_snapshotFeedback[camera.cameraId]!),
             TextButton(

@@ -26,6 +26,8 @@ class RetentionInstrumentation : Instrumentation() {
     private var verifyOfflineImouPlayback = false
     private var verifyRealImouSnapshot = false
     private var verifyExistingImouSnapshot = false
+    private var verifyActiveImouSnapshot = false
+    private var verifyActiveSnapshotStop = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
@@ -35,6 +37,8 @@ class RetentionInstrumentation : Instrumentation() {
         verifyOfflineImouPlayback = arguments?.getString("verifyOfflineImouPlayback") == "true"
         verifyRealImouSnapshot = arguments?.getString("verifyRealImouSnapshot") == "true"
         verifyExistingImouSnapshot = arguments?.getString("verifyExistingImouSnapshot") == "true"
+        verifyActiveImouSnapshot = arguments?.getString("verifyActiveImouSnapshot") == "true"
+        verifyActiveSnapshotStop = arguments?.getString("verifyActiveSnapshotStop") == "true"
         start()
     }
 
@@ -85,7 +89,26 @@ class RetentionInstrumentation : Instrumentation() {
         } else true
         if (verifyRealImouSnapshot || verifyExistingImouSnapshot) result.putString("realImage",
             if (imagePassed) "PASS" else "FAIL")
-        finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed && imagePassed)
+        val activeImagePassed = if (verifyActiveImouSnapshot) try {
+            checkActiveImouSnapshot(result)
+            true
+        } catch (failure: Throwable) {
+            result.putString("activeImageFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyActiveImouSnapshot) result.putString("activeImage",
+            if (activeImagePassed) "PASS" else "FAIL")
+        val stoppedImagePassed = if (verifyActiveSnapshotStop) try {
+            checkActiveSnapshotStop(result)
+            true
+        } catch (failure: Throwable) {
+            result.putString("stoppedImageFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyActiveSnapshotStop) result.putString("stoppedImage",
+            if (stoppedImagePassed) "PASS" else "FAIL")
+        finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed &&
+                imagePassed && activeImagePassed && stoppedImagePassed)
             Activity.RESULT_OK else
             Activity.RESULT_CANCELED, result)
     }
@@ -176,6 +199,133 @@ class RetentionInstrumentation : Instrumentation() {
                 runOnMainSync { exporter.finish() }
             }
         } finally { runOnMainSync { home.finish() } }
+    }
+
+    private fun checkActiveImouSnapshot(result: Bundle) {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val database = ANvrDatabase.get(targetContext)
+        val matches = database.cameras().list().filter { it.name == "Imou Ranger 2" }
+        check(matches.size == 1)
+        val cameraId = matches.single().id
+        val before = database.recorder().readyCount(cameraId)
+        val imageId = UUID.randomUUID().toString()
+        val home = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            targetContext.startForegroundService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.START)
+                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId))
+            var writing = false
+            for (attempt in 0 until 200) {
+                if (database.recorder().intent(cameraId)?.state == "WRITING_UNVERIFIED") {
+                    writing = true
+                    break
+                }
+                Thread.sleep(100)
+            }
+            check(writing)
+            result.putString("activeImageStage", "RECORDER_WRITING")
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.SNAPSHOT)
+                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId)
+                .putExtra(ContinuousRecordingService.IMAGE_ID, imageId))
+            var row: SnapshotEntity? = null
+            for (attempt in 0 until 160) {
+                row = database.snapshots().find(cameraId, imageId)
+                if (row?.state in setOf("READY", "RECOVERED", "QUARANTINED")) break
+                Thread.sleep(100)
+            }
+            result.putString("activeImageState", row?.state ?: "NO_ROW")
+            if (row?.state == "QUARANTINED")
+                result.putString("activeImageCode", row.errorCode ?: "UNKNOWN")
+            check(row?.state == "READY" && row.source == "LIVE_RECORDER")
+            val file = SnapshotRecovery.owned(cameraId, targetContext.filesDir,
+                row.relativePath, false)
+            check(file != null && SnapshotRecovery.valid(file,
+                row.width, row.height, row.byteSize))
+            result.putString("activeImageStage", "JPEG_VALID")
+            val segmentSeconds = database.recorder().policy(cameraId)?.segmentSeconds ?: 60
+            val segmentChecks = (segmentSeconds * 15).coerceIn(400, 1500)
+            for (attempt in 0 until segmentChecks) {
+                if (database.recorder().readyCount(cameraId) > before) break
+                Thread.sleep(100)
+            }
+            result.putString("activeVideoCountAdvanced",
+                (database.recorder().readyCount(cameraId) > before).toString())
+            check(database.recorder().readyCount(cameraId) > before)
+            result.putString("activeImageStage", "VIDEO_SEGMENT_READY")
+        } finally {
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.STOP))
+            for (attempt in 0 until 100) {
+                if (ContinuousRecordingService.activeCameraId.get() == null) break
+                Thread.sleep(100)
+            }
+            runOnMainSync { home.finish() }
+        }
+    }
+
+    private fun checkActiveSnapshotStop(result: Bundle) {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val database = ANvrDatabase.get(targetContext)
+        val cameraId = database.cameras().list()
+            .single { it.name == "Imou Ranger 2" }.id
+        val imageId = UUID.randomUUID().toString()
+        val home = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            targetContext.startForegroundService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.START)
+                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId))
+            var writing = false
+            for (attempt in 0 until 200) {
+                if (database.recorder().intent(cameraId)?.state == "WRITING_UNVERIFIED") {
+                    writing = true
+                    break
+                }
+                Thread.sleep(100)
+            }
+            check(writing)
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.SNAPSHOT)
+                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId)
+                .putExtra(ContinuousRecordingService.IMAGE_ID, imageId))
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.STOP))
+            for (attempt in 0 until 200) {
+                val state = database.snapshots().find(cameraId, imageId)?.state
+                if (state in setOf("READY", "QUARANTINED") &&
+                    ContinuousRecordingService.activeSnapshotId.get() == null &&
+                    ContinuousRecordingService.activeCameraId.get() == null) break
+                Thread.sleep(100)
+            }
+            val row = database.snapshots().find(cameraId, imageId)
+            result.putString("stoppedImageState", row?.state ?: "NO_ROW")
+            check(row?.state in setOf("READY", "QUARANTINED"))
+            val finished = requireNotNull(row)
+            check(ContinuousRecordingService.activeSnapshotId.get() == null)
+            check(ContinuousRecordingService.activeCameraId.get() == null)
+            if (finished.state == "READY") {
+                val file = SnapshotRecovery.owned(cameraId, targetContext.filesDir,
+                    finished.relativePath, false)
+                check(file != null && SnapshotRecovery.valid(file,
+                    finished.width, finished.height, finished.byteSize))
+            } else {
+                check(database.snapshots().readyPage(cameraId, null, null, 100)
+                    .none { it.id == imageId })
+            }
+        } finally {
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.STOP))
+            runOnMainSync { home.finish() }
+        }
     }
 
     private fun checkOfflineImouPlayback() {

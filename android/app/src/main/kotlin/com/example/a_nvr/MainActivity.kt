@@ -352,21 +352,31 @@ class MainActivity : FlutterActivity() {
                                 "Notification permission is required for image capture.", null)
                             return@setMethodCallHandler
                         }
-                        if (ContinuousRecordingService.activeCameraId.get() != null ||
+                        val activeCamera = ContinuousRecordingService.activeCameraId.get()
+                        if ((activeCamera != null && activeCamera != cameraId) ||
+                            ContinuousRecordingService.activeSnapshotId.get() != null ||
                             SnapshotCaptureService.activeImageId.get() != null ||
                             PhaseZeroStatePolicy.isTransient(
                                 PhaseZeroRecordingService.reconciledState())) {
                             result.error("BUSY",
-                                "Stop recording before this one-shot image capture.", null)
+                                "A camera operation is already active.", null)
                             return@setMethodCallHandler
                         }
                         val imageId = UUID.randomUUID().toString()
                         try {
-                            startForegroundService(Intent(this,
-                                SnapshotCaptureService::class.java)
-                                .setAction(SnapshotCaptureService.START)
-                                .putExtra(SnapshotCaptureService.CAMERA_ID, cameraId)
-                                .putExtra(SnapshotCaptureService.IMAGE_ID, imageId))
+                            if (activeCamera == cameraId) {
+                                startService(Intent(this,
+                                    ContinuousRecordingService::class.java)
+                                    .setAction(ContinuousRecordingService.SNAPSHOT)
+                                    .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId)
+                                    .putExtra(ContinuousRecordingService.IMAGE_ID, imageId))
+                            } else {
+                                startForegroundService(Intent(this,
+                                    SnapshotCaptureService::class.java)
+                                    .setAction(SnapshotCaptureService.START)
+                                    .putExtra(SnapshotCaptureService.CAMERA_ID, cameraId)
+                                    .putExtra(SnapshotCaptureService.IMAGE_ID, imageId))
+                            }
                             result.success(mapOf("imageId" to imageId,
                                 "state" to "QUEUED"))
                         } catch (_: RuntimeException) {
@@ -388,7 +398,8 @@ class MainActivity : FlutterActivity() {
                                 val row = ANvrDatabase.get(applicationContext).snapshots()
                                     .find(cameraId, imageId)
                                 if (row == null) mapOf("state" to if (
-                                    SnapshotCaptureService.activeImageId.get() == imageId)
+                                    SnapshotCaptureService.activeImageId.get() == imageId ||
+                                    ContinuousRecordingService.activeSnapshotId.get() == imageId)
                                     "QUEUED" else "UNKNOWN")
                                 else mapOf("state" to row.state,
                                     "errorCode" to row.errorCode,

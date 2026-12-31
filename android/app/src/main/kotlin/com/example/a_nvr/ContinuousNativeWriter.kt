@@ -4,6 +4,7 @@ package com.example.a_nvr
 internal object ContinuousNativeWriter {
     init {
         System.loadLibrary("avutil")
+        System.loadLibrary("swscale")
         System.loadLibrary("avcodec")
         System.loadLibrary("avformat")
         System.loadLibrary("a_nvr_writer")
@@ -16,6 +17,10 @@ internal object ContinuousNativeWriter {
         reserveBytes: Long): Int
     /** Receipt first/last UTC ms, source PTS span us, packets, source DTS first/last us. */
     external fun stats(handle: Long): LongArray?
+    /** Returns 0 when one bounded still-image request joins this RTSP session. */
+    external fun requestSnapshot(handle: Long, partPath: String): Int
+    /** 0=pending, 1=JPEG written, negative=failure; width/height/receipt UTC/bytes. */
+    external fun snapshotResult(handle: Long): LongArray?
     external fun cancel(handle: Long)
     external fun destroy(handle: Long)
 }
