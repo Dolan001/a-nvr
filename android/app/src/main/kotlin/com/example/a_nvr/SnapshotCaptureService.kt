@@ -80,9 +80,22 @@ internal class SnapshotCaptureService : Service() {
         var inserted = false
         var failure = "SNAPSHOT_FAILED"
         try {
+            val database = ANvrDatabase.get(applicationContext)
+            val dao = database.snapshots()
+            if (!SnapshotRecovery.reconcile(cameraId, filesDir, dao))
+                throw SnapshotFailure("RECOVERY_REQUIRED")
+            val now = System.currentTimeMillis()
+            val day = SimpleDateFormat("yyyy/MM/dd", Locale.ROOT).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.format(Date(now))
+            val relative = "media/v1/$cameraId/image/$day/${now}_$imageId.jpg.part"
+            if (!OwnedMediaPathPolicy.imagePath(cameraId, relative, true))
+                throw SnapshotFailure("PATH_INVALID")
+            dao.insert(SnapshotEntity(imageId, cameraId, null, relative, "WRITING",
+                now, 0, 0, 0, false, "LIVE_RTSP", now, null))
+            inserted = true
             if (ContinuousRecordingService.activeCameraId.get() != null)
                 throw SnapshotFailure("RECORDER_ACTIVE")
-            val database = ANvrDatabase.get(applicationContext)
             val camera = synchronized(ContinuousRecordingService.cameraSetupLock) {
                 database.cameras().find(cameraId)
             } ?: throw SnapshotFailure("CAMERA_NOT_FOUND")
@@ -99,9 +112,6 @@ internal class SnapshotCaptureService : Service() {
                     camera.path, camera.username, password))
                 throw SnapshotFailure("INVALID_CAMERA_SETUP")
             val route = wifiAddressFor(camera.host) ?: throw SnapshotFailure("NO_WIFI_ROUTE")
-            val dao = database.snapshots()
-            if (!SnapshotRecovery.reconcile(cameraId, filesDir, dao))
-                throw SnapshotFailure("RECOVERY_REQUIRED")
             val recordingPolicy = database.recorder().policy(cameraId)
             val storage = StatFs(filesDir.absolutePath)
             val reserve = recordingPolicy?.reserveBytes ?:
@@ -111,20 +121,10 @@ internal class SnapshotCaptureService : Service() {
             if (storage.availableBytes < reserve + 8_388_608 ||
                 database.recorder().ownedBytes(cameraId) + dao.ownedBytes(cameraId) +
                 8_388_608 > quota) throw SnapshotFailure("STORAGE_QUOTA_BLOCKED")
-            val now = System.currentTimeMillis()
-            val day = SimpleDateFormat("yyyy/MM/dd", Locale.ROOT).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
-            }.format(Date(now))
-            val relative = "media/v1/$cameraId/image/$day/${now}_$imageId.jpg.part"
-            if (!OwnedMediaPathPolicy.imagePath(cameraId, relative, true))
-                throw SnapshotFailure("PATH_INVALID")
             val part = SnapshotRecovery.owned(cameraId, filesDir, relative, true)
                 ?: throw SnapshotFailure("PATH_INVALID")
             if (!part.parentFile!!.isDirectory && !part.parentFile!!.mkdirs())
                 throw SnapshotFailure("STORAGE_UNAVAILABLE")
-            dao.insert(SnapshotEntity(imageId, cameraId, null, relative, "WRITING",
-                now, 0, 0, 0, false, "LIVE_RTSP", now, null))
-            inserted = true
             val url = "rtsp://${Uri.encode(camera.username)}:${Uri.encode(password)}" +
                 "@${camera.host}:${camera.port}${camera.path}"
             synchronized(handleLock) { handle = SnapshotNative.create() }
