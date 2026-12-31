@@ -111,7 +111,8 @@ class MainActivity : FlutterActivity() {
                         Thread({
                             val cameras = try {
                                 synchronized(ContinuousRecordingService.cameraSetupLock) {
-                                    val rows = ANvrDatabase.get(applicationContext).cameras().list()
+                                    val database = ANvrDatabase.get(applicationContext)
+                                    val rows = database.cameras().list()
                                     if (!cameraSaving.get() &&
                                         !ContinuousRecordingService.cameraSetupUpdatePending.get() &&
                                         !CameraCredentialStore(applicationContext).reconcilePending(
@@ -120,7 +121,9 @@ class MainActivity : FlutterActivity() {
                                     }
                                     rows.map {
                                         mapOf("cameraId" to it.id, "name" to it.name,
-                                            "enabled" to it.enabled)
+                                            "enabled" to it.enabled,
+                                            "mode" to (database.recorder().policy(it.id)?.mode
+                                                ?: "CONTINUOUS"))
                                     }
                                 }
                             } catch (_: Exception) { null }

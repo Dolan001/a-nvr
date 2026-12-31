@@ -693,6 +693,11 @@ void main() {
     await tester.ensureVisible(
       find.text('Refresh Imou Ranger 2 recorder state'),
     );
+    await Scrollable.ensureVisible(
+      tester.element(find.text('Refresh Imou Ranger 2 recorder state')),
+      alignment: 0.5,
+    );
+    await tester.pumpAndSettle();
     hang = true;
     await tester.tap(find.text('Refresh Imou Ranger 2 recorder state'));
     await tester.pump();
@@ -700,6 +705,45 @@ void main() {
     await tester.pump(const Duration(seconds: 9));
     await tester.pump();
     expect(find.text('Recording status timed out.'), findsWidgets);
+  });
+
+  testWidgets('Off camera has no continuous Start action', (tester) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    var starts = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPhaseZeroState') return 'IDLE';
+      if (call.method == 'listSavedCameras') {
+        return <Map<String, Object?>>[
+          {
+            'cameraId': cameraId,
+            'name': 'Imou Ranger 2',
+            'enabled': true,
+            'mode': 'OFF',
+          },
+        ];
+      }
+      if (call.method == 'getContinuousStatus') {
+        return {'state': 'STOPPED', 'active': false, 'readySegments': 2};
+      }
+      if (call.method == 'startContinuousRecording') starts++;
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Start Imou Ranger 2 continuous test'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final startButton = tester.widget<OutlinedButton>(
+      find.widgetWithText(
+        OutlinedButton,
+        'Start Imou Ranger 2 continuous test',
+      ),
+    );
+    expect(startButton.onPressed, isNull);
+    expect(find.text('Capture mode: Off'), findsOneWidget);
+    expect(starts, 0);
   });
 
   testWidgets('recordings library pages and plays only the selected camera', (

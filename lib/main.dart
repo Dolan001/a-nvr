@@ -56,7 +56,8 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   String _eventProbeFeedback = '';
   String _standardOnvifFeedback = '';
   String _saveFeedback = '';
-  List<({String cameraId, String name, bool enabled})> _savedCameras = [];
+  List<({String cameraId, String name, bool enabled, String mode})>
+  _savedCameras = [];
   final Map<String, String> _continuousStates = {};
   final Map<String, int> _readySegmentCounts = {};
   final Map<String, int> _contiguousRotationCounts = {};
@@ -97,6 +98,9 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
                 cameraId: row['cameraId'] as String,
                 name: row['name'] as String,
                 enabled: row['enabled'] is bool ? row['enabled'] as bool : true,
+                mode: row['mode'] is String
+                    ? row['mode'] as String
+                    : 'CONTINUOUS',
               ),
             )
             .toList(),
@@ -1136,6 +1140,13 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               'verified segments: ${_readySegmentCounts[camera.cameraId] ?? 0}',
             ),
             Text(
+              'Capture mode: ${switch (camera.mode) {
+                'OFF' => 'Off',
+                'CONTINUOUS' => 'Continuous video',
+                _ => 'Unavailable',
+              }}',
+            ),
+            Text(
               'Same-session rotations: '
               '${_contiguousRotationCounts[camera.cameraId] ?? 0}; '
               'source discontinuities: '
@@ -1156,7 +1167,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               child: Text('Live ${camera.name}'),
             ),
             OutlinedButton(
-              onPressed: camera.enabled
+              onPressed: camera.enabled && camera.mode == 'CONTINUOUS'
                   ? () => _startContinuous(camera.cameraId)
                   : null,
               child: Text('Start ${camera.name} continuous test'),
@@ -1201,14 +1212,17 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               child: Text('Browse ${camera.name} recordings'),
             ),
             TextButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => CameraRecordingSettingsScreen(
-                    cameraId: camera.cameraId,
-                    cameraName: camera.name,
+              onPressed: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => CameraRecordingSettingsScreen(
+                      cameraId: camera.cameraId,
+                      cameraName: camera.name,
+                    ),
                   ),
-                ),
-              ),
+                );
+                if (mounted) _loadSavedCameras();
+              },
               child: Text('${camera.name} recording settings'),
             ),
             if (_continuousFeedback[camera.cameraId]?.isNotEmpty == true)
