@@ -228,7 +228,14 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('${widget.cameraName} images')),
+    appBar: AppBar(
+      title: Text('${widget.cameraName} images'),
+      actions: [IconButton(
+        tooltip: 'Choose another camera',
+        icon: const Icon(Icons.swap_horiz),
+        onPressed: () => Navigator.of(context).pop(),
+      )],
+    ),
     body: Column(
       children: [
         Row(

@@ -37,6 +37,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
   String _message = '';
   bool _loading = true;
   bool _visible = true;
+  int _tab = 0;
   int _generation = 0;
 
   @override
@@ -336,29 +337,99 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
     );
   });
 
+  Widget _cameraSelector({required bool images}) => _cameras.isEmpty
+      ? const Center(child: Text('No saved cameras. Add a camera to begin.'))
+      : ListView.builder(
+          itemCount: _cameras.length,
+          itemBuilder: (context, index) {
+            final camera = _cameras[index];
+            return ListTile(
+              key: ValueKey('selector-${camera.cameraId}'),
+              title: Text(camera.name),
+              subtitle: Text('Recorder: ${_states[camera.cameraId] ?? 'Loading'}'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _openPage(images
+                  ? CameraSnapshotsScreen(
+                      cameraId: camera.cameraId, cameraName: camera.name)
+                  : CameraRecordingsScreen(
+                      cameraId: camera.cameraId, cameraName: camera.name)),
+            );
+          },
+        );
+
+  Widget _settings() => ListView(children: [
+    ListTile(
+      title: const Text('Add camera / diagnostics'),
+      onTap: () => _openPage(widget.diagnosticsBuilder(context)),
+    ),
+    for (final camera in _cameras) ...[
+      ListTile(
+        title: Text('${camera.name} recording settings'),
+        onTap: () => _openPage(CameraRecordingSettingsScreen(
+            cameraId: camera.cameraId, cameraName: camera.name)),
+      ),
+      ListTile(
+        title: Text('${camera.name} setup'),
+        onTap: () => _openPage(CameraSetupScreen(cameraId: camera.cameraId,
+            cameraName: camera.name, enabled: camera.enabled)),
+      ),
+    ],
+  ]);
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('A-NVR')),
-    body: Column(children: [
-      SegmentedButton<String>(
-        segments: const [
-          ButtonSegment(value: 'HOME_LIST', label: Text('Camera List')),
-          ButtonSegment(value: 'HOME_GRID', label: Text('Live Grid')),
-        ],
-        selected: {_layout},
-        onSelectionChanged: (value) => _setLayout(value.first),
-      ),
-      Row(children: [
-        TextButton(onPressed: _reload, child: const Text('Refresh')),
-        TextButton(onPressed: () => _openPage(widget.diagnosticsBuilder(context)),
-            child: const Text('Add camera / diagnostics')),
-      ]),
-      if (_message.isNotEmpty) Text(_message),
-      Expanded(child: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _cameras.isEmpty
-              ? const Center(child: Text('No saved cameras. Add a camera to begin.'))
-              : _layout == 'HOME_GRID' ? _grid() : _list()),
-    ]),
+    appBar: AppBar(title: Text(switch (_tab) {
+      1 => 'Recordings',
+      2 => 'Images',
+      3 => 'Settings',
+      _ => 'A-NVR',
+    })),
+    bottomNavigationBar: NavigationBar(
+      selectedIndex: _tab,
+      onDestinationSelected: (index) {
+        setState(() {
+          _tab = index;
+          _visible = index == 0;
+          _message = '';
+        });
+        _reload();
+      },
+      destinations: const [
+        NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
+        NavigationDestination(icon: Icon(Icons.movie_outlined), label: 'Recordings'),
+        NavigationDestination(icon: Icon(Icons.image_outlined), label: 'Images'),
+        NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Settings'),
+      ],
+    ),
+    body: _loading
+        ? const Center(child: CircularProgressIndicator())
+        : _tab == 1
+            ? _cameraSelector(images: false)
+            : _tab == 2
+                ? _cameraSelector(images: true)
+                : _tab == 3
+                    ? _settings()
+                    : Column(children: [
+                        SegmentedButton<String>(
+                          segments: const [
+                            ButtonSegment(value: 'HOME_LIST', label: Text('Camera List')),
+                            ButtonSegment(value: 'HOME_GRID', label: Text('Live Grid')),
+                          ],
+                          selected: {_layout},
+                          onSelectionChanged: (value) => _setLayout(value.first),
+                        ),
+                        Row(children: [
+                          TextButton(onPressed: _reload, child: const Text('Refresh')),
+                          TextButton(
+                            onPressed: () => _openPage(widget.diagnosticsBuilder(context)),
+                            child: const Text('Add camera / diagnostics'),
+                          ),
+                        ]),
+                        if (_message.isNotEmpty) Text(_message),
+                        Expanded(child: _cameras.isEmpty
+                            ? const Center(child: Text(
+                                'No saved cameras. Add a camera to begin.'))
+                            : _layout == 'HOME_GRID' ? _grid() : _list()),
+                      ]),
   );
 }

@@ -232,7 +232,14 @@ class _CameraRecordingsScreenState extends State<CameraRecordingsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('${widget.cameraName} recordings')),
+    appBar: AppBar(
+      title: Text('${widget.cameraName} recordings'),
+      actions: [IconButton(
+        tooltip: 'Choose another camera',
+        icon: const Icon(Icons.swap_horiz),
+        onPressed: () => Navigator.of(context).pop(),
+      )],
+    ),
     body: Column(
       children: [
         Row(

@@ -2035,4 +2035,49 @@ void main() {
     expect(find.text('Preview paused for recording'), findsOneWidget);
     expect(find.byType(AndroidView), findsNothing);
   });
+
+  testWidgets('media tabs choose a camera before querying its library', (tester) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    Map<dynamic, dynamic>? videoRequest;
+    Map<dynamic, dynamic>? imageRequest;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getHomeLayout') return 'HOME_LIST';
+      if (call.method == 'listSavedCameras') {
+        return <Map<String, Object?>>[
+          {'cameraId': cameraId, 'name': 'Imou Ranger 2', 'enabled': true},
+        ];
+      }
+      if (call.method == 'getContinuousStatus') {
+        return {'state': 'STOPPED', 'active': false, 'readySegments': 1};
+      }
+      if (call.method == 'listCameraSegments') {
+        videoRequest = call.arguments as Map;
+        return <Object>[];
+      }
+      if (call.method == 'listCameraSnapshots') {
+        imageRequest = call.arguments as Map;
+        return <Object>[];
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.movie_outlined));
+    await tester.pumpAndSettle();
+    expect(videoRequest, isNull);
+    await tester.tap(find.text('Imou Ranger 2'));
+    await tester.pumpAndSettle();
+    expect(videoRequest?['cameraId'], cameraId);
+    await tester.tap(find.byTooltip('Choose another camera'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.image_outlined));
+    await tester.pumpAndSettle();
+    expect(imageRequest, isNull);
+    await tester.tap(find.text('Imou Ranger 2'));
+    await tester.pumpAndSettle();
+    expect(imageRequest?['cameraId'], cameraId);
+    await tester.tap(find.byTooltip('Choose another camera'));
+    await tester.pumpAndSettle();
+    expect(find.text('Imou Ranger 2'), findsOneWidget);
+  });
 }
