@@ -1,4 +1,5 @@
 # A-NVR — Complete specification v1.6
+**Owner amendment (29 December 2026):** docs/18_WIFI_ONLY_SCOPE.md supersedes manual-hotspot P0 priorities in this compiled baseline. Existing Wi-Fi LAN remains P0; manual hotspot is future work.
 
 ## File: .gitignore
 

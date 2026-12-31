@@ -1,4 +1,5 @@
 # A-NVR — Codex project specification
+Current owner transport scope: existing Wi-Fi LAN is P0; manual phone hotspot is future development. See `docs/18_WIFI_ONLY_SCOPE.md`, which supersedes earlier hotspot priority text in this planning baseline.
 Version 1.6 · 26 December 2026 · Planning baseline (not implemented)
 
 Project name and future Android app display name: **A-NVR**.
@@ -32,6 +33,7 @@ Build a local-first Android NVR for owner-authorized Imou Ranger 2, Meari S1 Plu
 | docs/15_NETWORK_TRANSPORTS.md | Wireless-first networking, hotspot and deferred wired options |
 | docs/16_LIGHTWEIGHT_BACKGROUND.md | Performance and independent background lifecycle |
 | docs/17_HOME_AND_CAMERA_LIBRARY.md | Selectable live grid/list and isolated camera media libraries |
+| docs/18_WIFI_ONLY_SCOPE.md | Owner-approved transport scope amendment; existing Wi-Fi P0, manual hotspot future |
 | docs/12_REFERENCES.md | Primary documentation links |
 | contracts/bridge-v1.schema.json | Machine-readable response/event envelope examples and validation |
 | prompts/00_MASTER_PROMPT.md | Initial Codex instruction |
@@ -53,7 +55,7 @@ P0: existing Wi-Fi LAN (including no WAN) and user-managed Android phone hotspot
 Read docs/15_NETWORK_TRANSPORTS.md. Start with the normal Wi-Fi and manual hotspot tests using both real cameras. Use Android Settings to enable a secure 2.4 GHz hotspot, configure cameras via supported vendor setup, and verify actual host-to-client RTSP and event access with the router and mobile data off. Camera provisioning may require another phone or internet initially. The app must not depend on hotspot automation for MVP. If hotspot fails, document the blocker; do not buy or implement wired hardware unless the owner separately approves. Phase 0 remains first. Prior offline, multi-camera and camera-native event requirements remain mandatory.
 
 ## v1.5 lightweight and background requirements
-Read `docs/16_LIGHTWEIGHT_BACKGROUND.md` before Phase 0–4. Lightweight UI and independent background continuous/event capture (including snapshots) are P0 release gates. Normal Wi-Fi and manual hotspot remain P0, app hotspot/failover P1, wired P2. Background means Activity closed or screen locked, not explicit Android Stop/force-stop. Proposed performance budgets require real profile/release measurements. No app has been built or tested yet.
+Read `docs/16_LIGHTWEIGHT_BACKGROUND.md` before Phase 0–4. Lightweight UI and independent background continuous/event capture (including snapshots) are P0 release gates. Normal Wi-Fi and manual hotspot remain P0, app hotspot/failover P1, wired P2. Background means Activity closed or screen locked, not explicit Android Stop/force-stop. Proposed performance budgets require real profile/release measurements. A Phase 0 test APK exists; recording and background gates remain unverified. See `docs/STATUS.md`.
 
 ## v1.6 Home and camera libraries (current)
 P0: Home provides persistent Camera List (default) and Live Grid modes, selectable by the user. Only visible foreground live tiles may decode; recording always takes priority. Recordings, Snapshots and camera-event history must open a camera first, never a mixed-camera feed. Both modes and per-camera browsing work without WAN. Read docs/17_HOME_AND_CAMERA_LIBRARY.md; it supersedes the v1.5 blanket prohibition on dashboard live previews. Other background, recording and network priorities unchanged.

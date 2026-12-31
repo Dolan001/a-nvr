@@ -1,4 +1,5 @@
 # Roadmap, architecture decision records and risk register
+**Owner amendment (29 December 2026):** docs/18_WIFI_ONLY_SCOPE.md supersedes manual-hotspot P0 phase/gate decisions below. Existing Wi-Fi LAN remains P0; manual hotspot is future work.
 
 ## Phases and gates
 | Phase | Deliverables | Gate before proceeding |
@@ -57,3 +58,20 @@ Accepted planning decision: keep Flutter + Kotlin/JNI; native started service in
 
 ## ADR-023 — selectable Home and camera-isolated media (v1.6)
 Accepted owner requirement: persistent List/Live Grid switch; List default to minimize cost; foreground-only bounded grid, preview lower priority than recording. Camera-specific libraries with native ownership validation; no aggregate media feed. Existing per-camera storage layout retained. Phase 0 probes dual preview feasibility when possible, not production UI; Phase 1 contracts; Phase 3 implementation and UI-06–13; Phase 4 PERF-07 and regression. Earlier no-live-grid decision superseded; other scope unchanged.
+
+## ADR-024 — defer manual phone hotspot (29 December 2026)
+Accepted owner instruction: manual phone hotspot moves to future development; existing Wi-Fi LAN with and without WAN is the P0 transport. Keep the route wire value and prototype isolated but remove hotspot selection from the Phase 0 UI and reject hotspot capture requests at the current native start boundary. Defer NET-05/06/17, BG-07 and hotspot-specific repeats; preserve all other camera, event, image, background and offline gates. docs/18_WIFI_ONLY_SCOPE.md is the priority map. This supersedes only the manual-hotspot P0 parts of ADR-017/021/022/023 and related phase text.
+
+## ADR-025 — proceed with Imou continuous foundation while physical gates remain blocked
+The owner explicitly directed implementation of Imou continuous NVR features before all Phase 0 gates can pass. Work may start on Phase 1/2 foundations that do not assert unsupported camera capabilities. Phase 0 remains BLOCKED, not waived: Imou camera-native events have no verified local endpoint, Meari local media access is deferred, dual-camera evidence is missing, and long physical reliability gates remain. Keep event/two-camera requirements for a later release decision and do not label a continuous-only build as the full P0 product or production ready. Maintain separate status for component tests, integration and release gates.
+
+## ADR-026 — Imou-first full feature implementation (30 December 2026)
+The owner directed completion of all implementable Imou features before retrying
+Meari local access. This supersedes the earlier implementation order, not the
+two-camera release requirement. Build and test single-camera recording, media
+library, image capture, storage policy and UI on the verified Imou path. Keep
+camera-native event mode unavailable until a real local event endpoint and
+transition are proven; do not infer events from RTSP or OmniNVR notifications.
+Meari and dual-camera gates stay BLOCKED/NOT RUN until the owner resumes them.
+The owner deferred 24h/72h and large real-storage testing to later; those tests
+remain NOT RUN and no production reliability claim follows from short runs.

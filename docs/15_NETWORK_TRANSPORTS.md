@@ -1,5 +1,7 @@
 # Network transports and router-independent recording — normative v1.4
 
+**Current priority override:** read docs/18_WIFI_ONLY_SCOPE.md. Manual phone hotspot and its physical tests moved to future development by the owner; existing Wi-Fi LAN is the only P0 topology. The P0 hotspot references below are historical requirements, not current acceptance gates.
+
 ## 1. Scope and guarantees
 P0: existing Wi-Fi LAN (including no WAN) and user-managed Android phone hotspot, with one and two cameras tested. P1: app-controlled LocalOnlyHotspot and opt-in automatic failover. P2: direct USB Ethernet, switched Ethernet and mixed wired/wireless operation; no hardware purchase or wired test is a P0 prerequisite. All modes remain capability-gated; no automatic camera association or gap-free guarantee. Router independence requires powered reachable cameras; initial setup may require vendor app/internet. No cloud/SD/WAN dependency at recording time after setup. Existing event, capture and retention requirements unchanged. No zero-gap guarantee.
 

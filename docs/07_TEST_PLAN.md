@@ -1,4 +1,5 @@
 # QA and acceptance test plan
+**Current transport priority:** apply docs/18_WIFI_ONLY_SCOPE.md to the test IDs below. Manual-hotspot cases are future tests; existing Wi-Fi cases remain P0.
 
 ## Strategy
 Unit: Kotlin policy/state machine, timestamps, redaction, URI builder, DAO queries, retention and gap math; C++ resource lifetime, timestamp rescale, keyframe selection and muxing with fixtures; Dart DTO parsing, providers, widgets, bridge failure states. Integration: local synthetic RTSP server, real FFmpeg JNI on Android, Room migrations, file recovery, native service and permission tests. Physical: Pixel 7 Android 17 primary, Moto G32 optional dedicated recorder, representative API 33–37 devices; test actual build and firmware. Use synthetic color/test-tone source, no household media in CI. Real tests recorded as manual with date, model, OS, firmware, app commit, settings, and measurements. Test failure is a release blocker for affected P0.

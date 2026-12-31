@@ -1,0 +1,28 @@
+--- a/libavformat/rtsp.c
++++ b/libavformat/rtsp.c
+@@ -2149,6 +2149,14 @@
+         ff_url_join(tcpname, sizeof(tcpname), lower_rtsp_proto, NULL,
+                     host, port,
+                     "?timeout=%"PRId64, rt->stimeout);
++        /* A-NVR: bind the RTSP control socket to the camera route's local IP. */
++        if (rt->localaddr && rt->localaddr[0]) {
++            ret = av_dict_set(&proto_opts, "local_addr", rt->localaddr, 0);
++            if (ret < 0) {
++                err = ret;
++                goto fail;
++            }
++        }
+         if ((ret = ffurl_open_whitelist(&rt->rtsp_hd, tcpname, AVIO_FLAG_READ_WRITE,
+                        &rt->control_interrupt_cb, &proto_opts, s->protocol_whitelist, s->protocol_blacklist, NULL)) < 0) {
+             av_dict_free(&proto_opts);
+@@ -2254,5 +2262,10 @@
+     ff_rtsp_close_connections(s);
+     if (reply->status_code >=300 && reply->status_code < 400 && s->iformat) {
+         int ret;
++        /* A-NVR: never follow a redirect to a different camera endpoint. */
++        if (!rtsp_url_same_origin(s->url, reply->location)) {
++            err = AVERROR(EACCES);
++            goto fail2;
++        }
+         if (redirects++ >= 8 /* MAX_RTSP_REDIRECTS */) {
+             av_log(s, AV_LOG_ERROR, "Too many RTSP redirects\n");

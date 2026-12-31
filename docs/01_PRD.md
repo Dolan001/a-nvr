@@ -1,4 +1,5 @@
 # PRD — A-NVR
+**Current transport priority:** docs/18_WIFI_ONLY_SCOPE.md supersedes P0 manual-hotspot clauses below. Existing Wi-Fi LAN remains P0; manual hotspot is future work.
 Version 1.4 | Proposed scope | Product owner: repository owner
 
 Project and Android app display name: **A-NVR**.

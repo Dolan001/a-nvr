@@ -1,4 +1,5 @@
 # Camera-native event recording and multi-camera NVR — normative v1.2
+**Transport priority override:** docs/18_WIFI_ONLY_SCOPE.md moves manual-hotspot event tests to future work. Existing Wi-Fi event and multi-camera gates remain P0.
 
 ## 1. Scope and user intent
 P0 must support owner-authorized Imou Ranger 2, Meari S1 Plus and arbitrary compatible IP cameras through generic RTSP and independently verified local event interfaces. Two simultaneous real cameras on a validated phone are the minimum acceptance target, not a promise of unlimited devices. Each saved camera has independent recording intent and settings. Preserve offline-first, no-account, no-cloud requirements and existing file recovery rules. This document overrides older single-camera MVP and optional-motion scope. A camera's own detections are authoritative; phone-based detection is out of scope. A camera's official app event list may include cloud-only, filtered, delayed or differently grouped events. Never claim exact parity until compared with real firmware.

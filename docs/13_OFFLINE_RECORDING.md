@@ -1,4 +1,5 @@
 # Offline recording and optional history sync — normative v1.1
+**Transport priority override:** docs/18_WIFI_ONLY_SCOPE.md moves manual-hotspot tests to future work. Existing Wi-Fi without WAN remains P0.
 
 ## 1. Product contract
 P0: continuous live RTSP remux and periodic JPEG while camera and phone have a working local network route, even when ISP/WAN, cloud and mobile data are unavailable. Previously saved library and local settings work without any network. P1 conditional (Phase 5): retrieve genuine historical media from functioning camera edge storage after reconnection, where firmware supports authorized history access. No new footage is possible when camera is unpowered; phone cannot receive live footage without a route, and cannot write when powered off. Offline initial provisioning, hotspot compatibility, zero gaps, SD reliability and history support are not guaranteed. Keep normal recording independent of SD.

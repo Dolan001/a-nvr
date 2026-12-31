@@ -1,0 +1,802 @@
+package com.example.a_nvr
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.graphics.Bitmap
+import android.content.Intent
+import android.os.Bundle
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Button
+import android.widget.SeekBar
+import androidx.room.Room
+import java.io.File
+import java.io.ByteArrayOutputStream
+import java.util.UUID
+
+/** Device-only synthetic retention checks. Uses a private scratch root and in-memory Room. */
+class RetentionInstrumentation : Instrumentation() {
+    private class OfflineCheckFailure(val code: String) : RuntimeException()
+    private var verifySavedImouPolicy = false
+    private var verifyImouReconnectGap = false
+    private var verifySavedImouLive = false
+    private var verifyOfflineImouPlayback = false
+    private var verifyRealImouSnapshot = false
+    private var verifyExistingImouSnapshot = false
+    private var verifyActiveImouSnapshot = false
+    private var verifyActiveSnapshotStop = false
+    private var verifyIntervalImouSnapshot = false
+
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        verifySavedImouPolicy = arguments?.getString("verifySavedImouPolicy") == "true"
+        verifyImouReconnectGap = arguments?.getString("verifyImouReconnectGap") == "true"
+        verifySavedImouLive = arguments?.getString("verifySavedImouLive") == "true"
+        verifyOfflineImouPlayback = arguments?.getString("verifyOfflineImouPlayback") == "true"
+        verifyRealImouSnapshot = arguments?.getString("verifyRealImouSnapshot") == "true"
+        verifyExistingImouSnapshot = arguments?.getString("verifyExistingImouSnapshot") == "true"
+        verifyActiveImouSnapshot = arguments?.getString("verifyActiveImouSnapshot") == "true"
+        verifyActiveSnapshotStop = arguments?.getString("verifyActiveSnapshotStop") == "true"
+        verifyIntervalImouSnapshot = arguments?.getString("verifyIntervalImouSnapshot") == "true"
+        start()
+    }
+
+    override fun onStart() {
+        val result = Bundle()
+        val passed = try {
+            checkRetention()
+            true
+        } catch (failure: Throwable) {
+            result.putString("failureType", failure.javaClass.simpleName)
+            false
+        }
+        result.putString("retention", if (passed) "PASS" else "FAIL")
+        val policyPassed = if (verifySavedImouPolicy) try {
+            checkSavedImouPolicy()
+            true
+        } catch (_: Throwable) { false } else true
+        if (verifySavedImouPolicy) result.putString("savedPolicy",
+            if (policyPassed) "PASS" else "FAIL")
+        val gapPassed = if (verifyImouReconnectGap) try {
+            checkImouReconnectGap()
+            true
+        } catch (_: Throwable) { false } else true
+        if (verifyImouReconnectGap) result.putString("reconnectGap",
+            if (gapPassed) "PASS" else "FAIL")
+        val livePassed = if (verifySavedImouLive) try {
+            checkSavedImouLive()
+            true
+        } catch (_: Throwable) { false } else true
+        if (verifySavedImouLive) result.putString("savedLive",
+            if (livePassed) "PASS" else "FAIL")
+        val offlinePassed = if (verifyOfflineImouPlayback) try {
+            checkOfflineImouPlayback()
+            true
+        } catch (failure: Throwable) {
+            result.putString("offlineFailure",
+                (failure as? OfflineCheckFailure)?.code ?: failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyOfflineImouPlayback) result.putString("offlinePlayback",
+            if (offlinePassed) "PASS" else "FAIL")
+        val imagePassed = if (verifyRealImouSnapshot || verifyExistingImouSnapshot) try {
+            checkRealImouSnapshot(result, verifyExistingImouSnapshot)
+            true
+        } catch (failure: Throwable) {
+            result.putString("imageFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyRealImouSnapshot || verifyExistingImouSnapshot) result.putString("realImage",
+            if (imagePassed) "PASS" else "FAIL")
+        val activeImagePassed = if (verifyActiveImouSnapshot) try {
+            checkActiveImouSnapshot(result)
+            true
+        } catch (failure: Throwable) {
+            result.putString("activeImageFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyActiveImouSnapshot) result.putString("activeImage",
+            if (activeImagePassed) "PASS" else "FAIL")
+        val stoppedImagePassed = if (verifyActiveSnapshotStop) try {
+            checkActiveSnapshotStop(result)
+            true
+        } catch (failure: Throwable) {
+            result.putString("stoppedImageFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyActiveSnapshotStop) result.putString("stoppedImage",
+            if (stoppedImagePassed) "PASS" else "FAIL")
+        val intervalPassed = if (verifyIntervalImouSnapshot) try {
+            checkIntervalImouSnapshot(result)
+            true
+        } catch (failure: Throwable) {
+            result.putString("intervalImageFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyIntervalImouSnapshot) result.putString("intervalImage",
+            if (intervalPassed) "PASS" else "FAIL")
+        finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed &&
+                imagePassed && activeImagePassed && stoppedImagePassed && intervalPassed)
+            Activity.RESULT_OK else
+            Activity.RESULT_CANCELED, result)
+    }
+
+    private fun checkRealImouSnapshot(result: Bundle, existing: Boolean) {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val database = ANvrDatabase.get(targetContext)
+        val matches = database.cameras().list().filter { it.name == "Imou Ranger 2" }
+        check(matches.size == 1)
+        val cameraId = matches.single().id
+        check(SnapshotRecovery.repairReadyPaths(cameraId, targetContext.filesDir,
+            database.snapshots()))
+        val imageId = if (existing)
+            database.snapshots().readyPage(cameraId, null, null, 1).single().id
+            else UUID.randomUUID().toString()
+        val home = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            if (!existing) targetContext.startForegroundService(Intent(targetContext,
+                SnapshotCaptureService::class.java)
+                .setAction(SnapshotCaptureService.START)
+                .putExtra(SnapshotCaptureService.CAMERA_ID, cameraId)
+                .putExtra(SnapshotCaptureService.IMAGE_ID, imageId))
+            var row: SnapshotEntity? = null
+            for (attempt in 0 until 160) {
+                row = database.snapshots().find(cameraId, imageId)
+                if (row?.state in setOf("READY", "RECOVERED", "QUARANTINED")) break
+                Thread.sleep(250)
+            }
+            result.putString("imageState", row?.state ?: "NO_ROW")
+            if (row?.state == "QUARANTINED")
+                result.putString("imageCode", row.errorCode ?: "UNKNOWN")
+            check(row?.state == "READY")
+            check(row.width in 2..1280 && row.height in 2..2160)
+            result.putString("imageStage", "READY_DIMENSIONS")
+            val file = SnapshotRecovery.owned(cameraId, targetContext.filesDir,
+                row.relativePath, false)
+            result.putString("imagePathPolicy",
+                OwnedMediaPathPolicy.imagePath(cameraId, row.relativePath, false).toString())
+            result.putString("imagePathHasExpectedPrefix",
+                row.relativePath.startsWith("media/v1/$cameraId/image/").toString())
+            result.putString("imagePathHasJpegSuffix",
+                row.relativePath.endsWith(".jpg").toString())
+            result.putString("imageOwnedPath", (file != null).toString())
+            result.putString("imageFilePresent", (file?.isFile == true).toString())
+            result.putString("imageByteCountMatches",
+                (file?.length() == row.byteSize).toString())
+            result.putString("imageMetadataValid",
+                (file != null && SnapshotRecovery.valid(file,
+                    row.width, row.height, row.byteSize)).toString())
+            check(file != null && SnapshotRecovery.valid(file,
+                row.width, row.height, row.byteSize))
+            result.putString("imageStage", "FILE_VALID")
+            val snapshotDao = database.snapshots()
+            check(snapshotDao.setPinned(cameraId, imageId, true) == 1)
+            try { check(snapshotDao.markDeleting(cameraId, imageId) == 0) }
+            finally { check(snapshotDao.setPinned(cameraId, imageId, false) == 1) }
+            result.putString("imageActions", "PIN_GUARD_PASS")
+            SnapshotViewActivity.verifiedImageRendered.set(false)
+            val viewer = startActivitySync(Intent(targetContext,
+                SnapshotViewActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(SnapshotViewActivity.CAMERA_ID, cameraId)
+                .putExtra(SnapshotViewActivity.IMAGE_ID, imageId))
+            result.putString("imageStage", "VIEWER_OPENED")
+            try {
+                for (attempt in 0 until 100) {
+                    if (SnapshotViewActivity.verifiedImageRendered.get()) break
+                    Thread.sleep(100)
+                }
+                check(SnapshotViewActivity.verifiedImageRendered.get())
+                result.putString("imageStage", "VIEWER_RENDERED")
+            } finally { runOnMainSync { viewer.finish() } }
+            SnapshotExportActivity.verifiedPickerRequested.set(false)
+            val exporter = startActivitySync(Intent(targetContext,
+                SnapshotExportActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(SnapshotExportActivity.CAMERA_ID, cameraId)
+                .putExtra(SnapshotExportActivity.IMAGE_ID, imageId))
+            try {
+                for (attempt in 0 until 100) {
+                    if (SnapshotExportActivity.verifiedPickerRequested.get()) break
+                    Thread.sleep(100)
+                }
+                check(SnapshotExportActivity.verifiedPickerRequested.get())
+                result.putString("imageExport", "PICKER_OPENED")
+            } finally {
+                runOnMainSync { exporter.finish() }
+            }
+        } finally { runOnMainSync { home.finish() } }
+    }
+
+    private fun checkActiveImouSnapshot(result: Bundle) {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val database = ANvrDatabase.get(targetContext)
+        val matches = database.cameras().list().filter { it.name == "Imou Ranger 2" }
+        check(matches.size == 1)
+        val cameraId = matches.single().id
+        val before = database.recorder().readyCount(cameraId)
+        val imageId = UUID.randomUUID().toString()
+        val home = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            targetContext.startForegroundService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.START)
+                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId))
+            var writing = false
+            for (attempt in 0 until 200) {
+                if (database.recorder().intent(cameraId)?.state == "WRITING_UNVERIFIED") {
+                    writing = true
+                    break
+                }
+                Thread.sleep(100)
+            }
+            check(writing)
+            result.putString("activeImageStage", "RECORDER_WRITING")
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.SNAPSHOT)
+                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId)
+                .putExtra(ContinuousRecordingService.IMAGE_ID, imageId))
+            var row: SnapshotEntity? = null
+            for (attempt in 0 until 160) {
+                row = database.snapshots().find(cameraId, imageId)
+                if (row?.state in setOf("READY", "RECOVERED", "QUARANTINED")) break
+                Thread.sleep(100)
+            }
+            result.putString("activeImageState", row?.state ?: "NO_ROW")
+            if (row?.state == "QUARANTINED")
+                result.putString("activeImageCode", row.errorCode ?: "UNKNOWN")
+            check(row?.state == "READY" && row.source == "LIVE_RECORDER")
+            val file = SnapshotRecovery.owned(cameraId, targetContext.filesDir,
+                row.relativePath, false)
+            check(file != null && SnapshotRecovery.valid(file,
+                row.width, row.height, row.byteSize))
+            result.putString("activeImageStage", "JPEG_VALID")
+            val segmentSeconds = database.recorder().policy(cameraId)?.segmentSeconds ?: 60
+            val segmentChecks = (segmentSeconds * 15).coerceIn(400, 1500)
+            for (attempt in 0 until segmentChecks) {
+                if (database.recorder().readyCount(cameraId) > before) break
+                Thread.sleep(100)
+            }
+            result.putString("activeVideoCountAdvanced",
+                (database.recorder().readyCount(cameraId) > before).toString())
+            check(database.recorder().readyCount(cameraId) > before)
+            result.putString("activeImageStage", "VIDEO_SEGMENT_READY")
+        } finally {
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.STOP))
+            for (attempt in 0 until 100) {
+                if (ContinuousRecordingService.activeCameraId.get() == null) break
+                Thread.sleep(100)
+            }
+            runOnMainSync { home.finish() }
+        }
+    }
+
+    private fun checkActiveSnapshotStop(result: Bundle) {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val database = ANvrDatabase.get(targetContext)
+        val cameraId = database.cameras().list()
+            .single { it.name == "Imou Ranger 2" }.id
+        val imageId = UUID.randomUUID().toString()
+        val home = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            targetContext.startForegroundService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.START)
+                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId))
+            var writing = false
+            for (attempt in 0 until 200) {
+                if (database.recorder().intent(cameraId)?.state == "WRITING_UNVERIFIED") {
+                    writing = true
+                    break
+                }
+                Thread.sleep(100)
+            }
+            check(writing)
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.SNAPSHOT)
+                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId)
+                .putExtra(ContinuousRecordingService.IMAGE_ID, imageId))
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.STOP))
+            for (attempt in 0 until 200) {
+                val state = database.snapshots().find(cameraId, imageId)?.state
+                if (state in setOf("READY", "QUARANTINED") &&
+                    ContinuousRecordingService.activeSnapshotId.get() == null &&
+                    ContinuousRecordingService.activeCameraId.get() == null) break
+                Thread.sleep(100)
+            }
+            val row = database.snapshots().find(cameraId, imageId)
+            result.putString("stoppedImageState", row?.state ?: "NO_ROW")
+            check(row?.state in setOf("READY", "QUARANTINED"))
+            val finished = requireNotNull(row)
+            check(ContinuousRecordingService.activeSnapshotId.get() == null)
+            check(ContinuousRecordingService.activeCameraId.get() == null)
+            if (finished.state == "READY") {
+                val file = SnapshotRecovery.owned(cameraId, targetContext.filesDir,
+                    finished.relativePath, false)
+                check(file != null && SnapshotRecovery.valid(file,
+                    finished.width, finished.height, finished.byteSize))
+            } else {
+                check(database.snapshots().readyPage(cameraId, null, null, 100)
+                    .none { it.id == imageId })
+            }
+        } finally {
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.STOP))
+            runOnMainSync { home.finish() }
+        }
+    }
+
+    private fun checkIntervalImouSnapshot(result: Bundle) {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val database = ANvrDatabase.get(targetContext)
+        val cameraId = database.cameras().list()
+            .single { it.name == "Imou Ranger 2" }.id
+        val recorder = database.recorder()
+        val images = database.snapshots()
+        val original = recorder.policy(cameraId) ?: error("POLICY_NOT_SAVED")
+        val beforeImages = images.readyCount(cameraId)
+        val beforeVideo = recorder.readyCount(cameraId)
+        val startedUtc = System.currentTimeMillis()
+        val home = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            recorder.savePolicy(original.copy(snapshotIntervalSeconds = 10,
+                updatedUtc = System.currentTimeMillis()))
+            targetContext.startForegroundService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.START)
+                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId))
+            for (attempt in 0 until 1500) {
+                if (images.readyCount(cameraId) >= beforeImages + 2 &&
+                    recorder.readyCount(cameraId) > beforeVideo) break
+                Thread.sleep(100)
+            }
+            result.putString("intervalImagesAdvanced",
+                (images.readyCount(cameraId) >= beforeImages + 2).toString())
+            result.putString("intervalVideoAdvanced",
+                (recorder.readyCount(cameraId) > beforeVideo).toString())
+            check(images.readyCount(cameraId) >= beforeImages + 2)
+            check(recorder.readyCount(cameraId) > beforeVideo)
+            val newImages = images.readyPage(cameraId, null, null, 100)
+                .filter { it.createdUtc >= startedUtc && it.source == "LIVE_RECORDER" }
+            check(newImages.size >= 2)
+            for (row in newImages.take(2)) {
+                val file = SnapshotRecovery.owned(cameraId, targetContext.filesDir,
+                    row.relativePath, false)
+                check(file != null && SnapshotRecovery.valid(file,
+                    row.width, row.height, row.byteSize))
+            }
+            result.putString("intervalSkipped",
+                ContinuousRecordingService.skippedImageIntervals.get().toString())
+        } finally {
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.STOP))
+            for (attempt in 0 until 200) {
+                if (ContinuousRecordingService.activeCameraId.get() == null) break
+                Thread.sleep(100)
+            }
+            recorder.savePolicy(original)
+            runOnMainSync { home.finish() }
+        }
+    }
+
+    private fun checkOfflineImouPlayback() {
+        val connectivity = targetContext.getSystemService(ConnectivityManager::class.java)
+        check(connectivity.allNetworks.none { network ->
+            connectivity.getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        })
+        val database = ANvrDatabase.get(targetContext)
+        val matches = database.cameras().list().filter { it.name == "Imou Ranger 2" }
+        check(matches.size == 1)
+        val cameraId = matches.single().id
+        val clip = database.recorder().readySegmentsPage(cameraId, null, null, 100)
+            .firstOrNull { it.durationMs != null && it.durationMs in 25_000L..40_000L }
+        if (clip == null) throw OfflineCheckFailure("NO_25_40_SECOND_CLIP")
+        val activity = startActivitySync(Intent(targetContext,
+            ContinuousPlaybackActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(ContinuousPlaybackActivity.CAMERA_ID, cameraId)
+            .putExtra(ContinuousPlaybackActivity.SEGMENT_ID, clip.id))
+        var started = false
+        var completed = false
+        var controlsChecked = false
+        try {
+            for (attempt in 0 until 180) {
+                val state = playbackState(activity)
+                if (state == "Playback started") started = true
+                if (started && !controlsChecked) {
+                    runOnMainSync {
+                        val content = activity.findViewById<ViewGroup>(android.R.id.content)
+                        val layout = content.getChildAt(0) as LinearLayout
+                        val seek = layout.getChildAt(4) as SeekBar
+                        val pause = layout.getChildAt(5) as Button
+                        if (!seek.isEnabled || seek.max <= 0)
+                            throw OfflineCheckFailure("SEEK_CONTROL_NOT_READY")
+                        pause.performClick()
+                        if ((layout.getChildAt(1) as TextView).text.toString() !=
+                            "Playback paused") throw OfflineCheckFailure("PAUSE_NOT_CONFIRMED")
+                        pause.performClick()
+                        if ((layout.getChildAt(1) as TextView).text.toString() !=
+                            "Playback resumed") throw OfflineCheckFailure("RESUME_NOT_CONFIRMED")
+                    }
+                    controlsChecked = true
+                }
+                if (state == "Playback completed") {
+                    completed = true
+                    break
+                }
+                if (state == "Playback failed")
+                    throw OfflineCheckFailure("PLAYER_FAILED")
+                if (state == "Recording unavailable")
+                    throw OfflineCheckFailure("SEGMENT_UNAVAILABLE")
+                Thread.sleep(250)
+            }
+            if (!started) throw OfflineCheckFailure("PLAYBACK_NOT_STARTED")
+            if (!controlsChecked) throw OfflineCheckFailure("CONTROLS_NOT_CHECKED")
+            if (!completed) throw OfflineCheckFailure("PLAYBACK_NOT_COMPLETED")
+        } finally {
+            runOnMainSync { activity.finish() }
+        }
+    }
+
+    private fun playbackState(activity: Activity): String {
+        var state = ""
+        runOnMainSync {
+            val content = activity.findViewById<ViewGroup>(android.R.id.content)
+            val layout = content.getChildAt(0) as? LinearLayout
+            state = (layout?.getChildAt(1) as? TextView)?.text?.toString() ?: ""
+        }
+        return state
+    }
+
+    private fun checkSavedImouLive() {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val database = ANvrDatabase.get(targetContext)
+        val matches = database.cameras().list().filter { it.name == "Imou Ranger 2" }
+        check(matches.size == 1)
+        val cameraId = matches.single().id
+        PhaseZeroLiveActivity.savedFirstFrameRendered.set(false)
+        check(PhaseZeroLiveActivity.pendingSavedCameraId.compareAndSet(null, cameraId))
+        var liveActivity: Activity? = null
+        try {
+            liveActivity = startActivitySync(Intent(targetContext,
+                PhaseZeroLiveActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            for (attempt in 0 until 100) {
+                if (PhaseZeroLiveActivity.savedFirstFrameRendered.get()) break
+                Thread.sleep(250)
+            }
+            check(PhaseZeroLiveActivity.savedFirstFrameRendered.get())
+            var observed: CameraCapabilityEntity? = null
+            for (attempt in 0 until 40) {
+                observed = database.cameras().capability(cameraId)
+                if (observed != null) break
+                Thread.sleep(100)
+            }
+            check(observed?.mainOk == true)
+            check(observed.width > 0 && observed.height > 0)
+            check(observed.connectionUpdatedUtc == matches.single().updatedUtc)
+        } finally {
+            PhaseZeroLiveActivity.pendingSavedCameraId.compareAndSet(cameraId, null)
+            liveActivity?.let { activity -> runOnMainSync { activity.finish() } }
+        }
+    }
+
+    private fun checkImouReconnectGap() {
+        val database = ANvrDatabase.get(targetContext)
+        val matches = database.cameras().list().filter { it.name == "Imou Ranger 2" }
+        check(matches.size == 1)
+        check(database.recorder().gapsPage(matches.single().id, null, null, 100)
+            .any { it.reason == "RECONNECT" && it.endUtc != null })
+    }
+
+    private fun checkSavedImouPolicy() {
+        val database = ANvrDatabase.get(targetContext)
+        val matches = database.cameras().list().filter { it.name == "Imou Ranger 2" }
+        check(matches.size == 1)
+        val policy = checkNotNull(database.recorder().policy(matches.single().id))
+        check(policy.segmentSeconds == 60)
+        check(policy.mode == "CONTINUOUS")
+        check(policy.quotaBytes == 1024L * 1024 * 1024)
+        check(policy.retentionDays == null)
+    }
+
+    private fun checkRetention() {
+        val root = File(targetContext.cacheDir, "retention-selftest-${UUID.randomUUID()}")
+        check(root.mkdirs())
+        val database = Room.inMemoryDatabaseBuilder(targetContext,
+            ANvrDatabase::class.java).build()
+        try {
+            val dao = database.recorder()
+            val cameraId = UUID.randomUUID().toString()
+            database.cameras().insert(CameraEntity(cameraId, "Fixture", "", 0, "",
+                "", null, "MAIN", false, 1, 1, true))
+            val imageId = UUID.randomUUID().toString()
+            val imagePartPath = "media/v1/$cameraId/image/2027/01/15/" +
+                "1800000000000_$imageId.jpg.part"
+            val imagePart = File(root, imagePartPath)
+            check(imagePart.parentFile!!.mkdirs())
+            val syntheticImage = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+            try {
+                syntheticImage.eraseColor(0xff336699.toInt())
+                imagePart.outputStream().use { output ->
+                    check(syntheticImage.compress(Bitmap.CompressFormat.JPEG, 80, output))
+                }
+            } finally { syntheticImage.recycle() }
+            val images = database.snapshots()
+            images.insert(SnapshotEntity(imageId, cameraId, null, imagePartPath,
+                "WRITING", 1_800_000_000_000, 0, 0, 0, false,
+                "LIVE_RTSP", 1_800_000_000_000, null))
+            check(images.finalizing(cameraId, imageId, 1_800_000_000_000,
+                imagePart.length(), 8, 8) == 1)
+            check(SnapshotRecovery.reconcile(cameraId, root, images))
+            check(images.find(cameraId, imageId)?.state == "RECOVERED")
+            val misplacedPath = "../../media/v1/$cameraId/image/2027/01/15/" +
+                "1800000000000_$imageId.jpg"
+            check(images.repairPath(cameraId, imageId,
+                images.find(cameraId, imageId)!!.relativePath, misplacedPath) == 1)
+            check(SnapshotRecovery.repairReadyPaths(cameraId, root, images))
+            check(images.find(cameraId, imageId)?.relativePath ==
+                imagePartPath.removeSuffix(".part"))
+            check(images.readyPage(cameraId, null, null, 10).single().id == imageId)
+            check(images.readyPageFiltered(cameraId, 1_800_000_000_000,
+                1_800_000_000_001, null, null, 10).single().id == imageId)
+            check(images.readyPageFiltered(cameraId, 1_800_000_000_001,
+                1_800_000_000_002, null, null, 10).isEmpty())
+            check(images.readyPage(UUID.randomUUID().toString(),
+                null, null, 10).isEmpty())
+            check(!imagePart.exists())
+            check(images.setPinned(UUID.randomUUID().toString(), imageId, true) == 0)
+            check(images.setPinned(cameraId, imageId, true) == 1)
+            check(images.markDeleting(cameraId, imageId) == 0)
+            check(images.setPinned(cameraId, imageId, false) == 1)
+            check(images.markDeleting(UUID.randomUUID().toString(), imageId) == 0)
+            check(images.markDeleting(cameraId, imageId) == 1)
+            MediaLeaseRegistry.acquire(imageId)
+            check(!SnapshotRecovery.finishDeleting(cameraId, root, images,
+                images.find(cameraId, imageId)!!))
+            MediaLeaseRegistry.release(imageId)
+            check(SnapshotRecovery.reconcileDeleting(cameraId, root, images))
+            check(images.find(cameraId, imageId)?.state == "DELETED")
+            check(!File(root, imagePartPath.removeSuffix(".part")).exists())
+            check(images.readyPage(cameraId, null, null, 10).isEmpty())
+            val interruptedId = UUID.randomUUID().toString()
+            val interruptedPath = "media/v1/$cameraId/image/2027/01/15/" +
+                "1800000000001_$interruptedId.jpg.part"
+            val interruptedFile = File(root, interruptedPath)
+            interruptedFile.writeBytes(byteArrayOf(1, 2, 3))
+            images.insert(SnapshotEntity(interruptedId, cameraId, null,
+                interruptedPath, "WRITING", 1_800_000_000_001, 0, 0, 0,
+                false, "LIVE_RTSP", 1_800_000_000_001, null))
+            check(SnapshotRecovery.reconcile(cameraId, root, images))
+            check(images.find(cameraId, interruptedId)?.state == "QUARANTINED")
+            check(interruptedFile.exists())
+            val imageRetentionCamera = UUID.randomUUID().toString()
+            database.cameras().insert(CameraEntity(imageRetentionCamera,
+                "Image retention fixture", "", 0, "", "", null,
+                "MAIN", false, 1, 1, true))
+            fun addImage(ordinal: Int, pinned: Boolean): SnapshotEntity {
+                val id = UUID.randomUUID().toString()
+                val utc = 1_800_000_100_000L + ordinal
+                val path = "media/v1/$imageRetentionCamera/image/2027/01/15/" +
+                    "${utc}_$id.jpg"
+                val file = File(root, path)
+                check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs())
+                val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+                try {
+                    bitmap.eraseColor(0xff336699.toInt())
+                    file.outputStream().use { output ->
+                        check(bitmap.compress(Bitmap.CompressFormat.JPEG, 80, output))
+                    }
+                } finally { bitmap.recycle() }
+                return SnapshotEntity(id, imageRetentionCamera, null, path,
+                    "READY", utc, file.length(), 8, 8, pinned,
+                    "SYNTHETIC", utc, null).also { images.insert(it) }
+            }
+            val imageCandidate = addImage(1, false)
+            val imagePinned = addImage(2, true)
+            val imageQuota = 64L * 1024 * 1024 + imagePinned.byteSize
+            MediaLeaseRegistry.acquire(imageCandidate.id)
+            try {
+                check(!RetentionCoordinator.enforce(imageRetentionCamera, root, dao,
+                    imageQuota, null, cancelled = { false }, snapshotDao = images))
+                check(images.find(imageRetentionCamera, imageCandidate.id)?.state == "READY")
+            } finally { MediaLeaseRegistry.release(imageCandidate.id) }
+            check(RetentionCoordinator.enforce(imageRetentionCamera, root, dao,
+                imageQuota, null, cancelled = { false }, snapshotDao = images))
+            check(images.find(imageRetentionCamera, imageCandidate.id)?.state == "DELETED")
+            check(images.find(imageRetentionCamera, imagePinned.id)?.state == "READY")
+            check(!File(root, imageCandidate.relativePath).exists())
+            check(File(root, imagePinned.relativePath).isFile)
+            val imageExpired = addImage(3, false)
+            check(RetentionCoordinator.enforce(imageRetentionCamera, root, dao,
+                64L * 1024 * 1024 + 10L * 1024 * 1024, null,
+                retentionDays = 1, nowUtc = imageExpired.capturedUtc + 2L * 86_400_000,
+                cancelled = { false }, snapshotDao = images))
+            check(images.find(imageRetentionCamera, imageExpired.id)?.state == "DELETED")
+            check(images.find(imageRetentionCamera, imagePinned.id)?.state == "READY")
+            dao.savePolicy(RecorderPolicyEntity(cameraId, 60,
+                1024L * 1024 * 1024, 2L * 1024 * 1024 * 1024,
+                null, 1, "OFF"))
+            check(dao.policy(cameraId)?.mode == "OFF")
+            check(SnapshotIntervalPolicy.valid(null))
+            check(SnapshotIntervalPolicy.valid(10) &&
+                SnapshotIntervalPolicy.valid(30) &&
+                SnapshotIntervalPolicy.valid(60) &&
+                SnapshotIntervalPolicy.valid(300))
+            check(!SnapshotIntervalPolicy.valid(1))
+            dao.savePolicy(dao.policy(cameraId)!!.copy(snapshotIntervalSeconds = 10))
+            check(dao.policy(cameraId)?.snapshotIntervalSeconds == 10)
+            check(CaptureModePolicy.continuousStartError("OFF") == "POLICY_OFF")
+            check(CaptureModePolicy.continuousStartError("CONTINUOUS") == null)
+            check(!CaptureModePolicy.canSave("CAMERA_EVENT"))
+            check(CaptureModePolicy.continuousStartError("CAMERA_EVENT") ==
+                "EVENT_SOURCE_UNVERIFIED")
+            val oldest = addSyntheticSegment(root, dao, cameraId, 1, false)
+            val pinned = addSyntheticSegment(root, dao, cameraId, 2, true)
+            val leased = addSyntheticSegment(root, dao, cameraId, 3, false)
+            val newest = addSyntheticSegment(root, dao, cameraId, 4, false)
+            val firstGap = RecordingGapEntity(UUID.randomUUID().toString(),
+                cameraId, "synthetic-session", 10, 20, "RECONNECT", "RECEIPT_TIME")
+            val secondGap = RecordingGapEntity(UUID.randomUUID().toString(),
+                cameraId, "synthetic-session", 30, 40, "SOURCE_DISCONTINUITY",
+                "SOURCE_DTS")
+            dao.insertGap(firstGap)
+            dao.insertGap(secondGap)
+            check(dao.reconnectGapCount(cameraId, "synthetic-session") == 1)
+            check(dao.gapsPage(cameraId, null, null, 1).single().id == secondGap.id)
+            check(dao.gapsPage(cameraId, secondGap.startUtc, secondGap.id,
+                1).single().id == firstGap.id)
+            check(dao.gapsPage(UUID.randomUUID().toString(), null, null, 1).isEmpty())
+            check(database.cameras().updateNameAndEnabled(cameraId,
+                "Renamed fixture", false, 2) == 1)
+            check(database.cameras().find(cameraId)?.name == "Renamed fixture")
+            check(database.cameras().find(cameraId)?.enabled == false)
+            check(database.cameras().find(cameraId)?.id == cameraId)
+            val replacementRef = UUID.randomUUID().toString()
+            check(database.cameras().updateConnection(cameraId, "10.0.0.2", 554,
+                "/fixture", "fixture", replacementRef, 3) == 1)
+            check(database.cameras().find(cameraId)?.credentialRef == replacementRef)
+            check(database.cameras().find(cameraId)?.id == cameraId)
+            database.cameras().saveCapability(CameraCapabilityEntity(cameraId,
+                4, 3, "H264", 1280, 720, null, true))
+            check(database.cameras().capability(cameraId)?.width == 1280)
+            check(database.cameras().clearCapability(cameraId) == 1)
+            check(database.cameras().capability(cameraId) == null)
+            check(dao.readySegmentsPage(cameraId, null, null, 10).isNotEmpty())
+            val firstPage = dao.readySegmentsPage(cameraId, null, null, 2)
+            check(firstPage.map { it.id } == listOf(newest.id, leased.id))
+            val secondPage = dao.readySegmentsPage(cameraId,
+                firstPage.last().startUtc, firstPage.last().id, 2)
+            check(secondPage.map { it.id } == listOf(pinned.id, oldest.id))
+            check(dao.readySegmentsInWindow(cameraId, 30_001, 30_003,
+                null, null, 10).map { it.id } == listOf(newest.id, leased.id, pinned.id))
+            check(dao.readySegmentsInWindow(UUID.randomUUID().toString(),
+                30_001, 30_003, null, null, 10).isEmpty())
+            check(dao.readySegmentsInWindow(cameraId, 30_001, 30_003,
+                null, null, 2).map { it.id } == listOf(newest.id, leased.id))
+            val quota = 64L * 1024 * 1024 + 150
+            MediaLeaseRegistry.acquire(leased.id)
+            try {
+                check(!RetentionCoordinator.enforce(cameraId, root, dao,
+                    quota, null) { false })
+                check(dao.segment(cameraId, oldest.id)?.state == "DELETED")
+                check(dao.segment(cameraId, newest.id)?.state == "DELETED")
+                check(dao.segment(cameraId, pinned.id)?.state == "READY")
+                check(dao.segment(cameraId, leased.id)?.state == "READY")
+                check(File(root, pinned.relativePath).isFile)
+                check(File(root, leased.relativePath).isFile)
+            } finally {
+                MediaLeaseRegistry.release(leased.id)
+            }
+            check(RetentionCoordinator.enforce(cameraId, root, dao,
+                quota, null) { false })
+            check(dao.segment(cameraId, leased.id)?.state == "DELETED")
+            check(dao.segment(cameraId, pinned.id)?.state == "READY")
+
+            val cancelledCamera = UUID.randomUUID().toString()
+            val cancelled = addSyntheticSegment(root, dao, cancelledCamera, 1, false)
+            check(!RetentionCoordinator.enforce(cancelledCamera, root, dao,
+                quota - 150, null) { true })
+            check(dao.segment(cancelledCamera, cancelled.id)?.state == "READY")
+            check(File(root, cancelled.relativePath).isFile)
+
+            val deletingCamera = UUID.randomUUID().toString()
+            val deleting = addSyntheticSegment(root, dao, deletingCamera, 1, false)
+            check(dao.markDeleting(deletingCamera, deleting.id) == 1)
+            val deletingRow = dao.segment(deletingCamera, deleting.id)!!
+            check(RetentionCoordinator.finishDeleting(deletingCamera, root, dao, deletingRow))
+            check(dao.segment(deletingCamera, deleting.id)?.state == "DELETED")
+            check(!File(root, deleting.relativePath).exists())
+
+            val ageCamera = UUID.randomUUID().toString()
+            val old = addSyntheticSegment(root, dao, ageCamera, 1, false)
+            val oldPinned = addSyntheticSegment(root, dao, ageCamera, 2, true)
+            val nowUtc = 10L * 86_400_000
+            val recent = addSyntheticSegment(root, dao, ageCamera, nowUtc - 5_000, false)
+            check(RetentionCoordinator.enforce(ageCamera, root, dao,
+                quota + 1_000, null, retentionDays = 1, nowUtc = nowUtc) { false })
+            check(dao.segment(ageCamera, old.id)?.state == "DELETED")
+            check(dao.segment(ageCamera, oldPinned.id)?.state == "READY")
+            check(dao.segment(ageCamera, recent.id)?.state == "READY")
+
+            val pinCamera = UUID.randomUUID().toString()
+            val protectedByAction = addSyntheticSegment(root, dao, pinCamera, 1, false)
+            check(dao.setPinned(pinCamera, protectedByAction.id, true) == 1)
+            check(dao.setPinned(ageCamera, protectedByAction.id, false) == 0)
+            check(!RetentionCoordinator.enforce(pinCamera, root, dao,
+                quota - 150, null) { false })
+            check(dao.segment(pinCamera, protectedByAction.id)?.state == "READY")
+            check(dao.setPinned(pinCamera, protectedByAction.id, false) == 1)
+            check(RetentionCoordinator.enforce(pinCamera, root, dao,
+                quota - 150, null) { false })
+            check(dao.segment(pinCamera, protectedByAction.id)?.state == "DELETED")
+
+            val exportCamera = UUID.randomUUID().toString()
+            val exported = addSyntheticSegment(root, dao, exportCamera, 1, false)
+            val copy = ByteArrayOutputStream()
+            check(RecordingExportCopier.copy(File(root, exported.relativePath),
+                copy, exported.byteSize) { false })
+            check(copy.toByteArray().contentEquals(ByteArray(100) { 0x5a.toByte() }))
+            check(!RecordingExportCopier.copy(File(root, exported.relativePath),
+                ByteArrayOutputStream(), exported.byteSize + 1) { false })
+            check(!RecordingExportCopier.copy(File(root, exported.relativePath),
+                ByteArrayOutputStream(), exported.byteSize) { true })
+
+            val credentials = CameraCredentialStore(targetContext)
+            val rotationCamera = UUID.randomUUID().toString()
+            val oldRef = UUID.randomUUID().toString()
+            val abortedRef = UUID.randomUUID().toString()
+            val committedRef = UUID.randomUUID().toString()
+            try {
+                check(credentials.save(oldRef, byteArrayOf(1, 2, 3)))
+                check(credentials.stage(rotationCamera, oldRef, abortedRef,
+                    byteArrayOf(4, 5, 6)))
+                check(credentials.finish(rotationCamera, oldRef))
+                check(credentials.load(abortedRef) == null)
+                check(credentials.load(oldRef)?.contentEquals(byteArrayOf(1, 2, 3)) == true)
+                check(credentials.stage(rotationCamera, oldRef, committedRef,
+                    byteArrayOf(7, 8, 9)))
+                check(credentials.finish(rotationCamera, committedRef))
+                check(credentials.load(oldRef) == null)
+                check(credentials.load(committedRef)?.contentEquals(byteArrayOf(7, 8, 9)) == true)
+            } finally {
+                credentials.finish(rotationCamera, committedRef)
+                credentials.delete(oldRef)
+                credentials.delete(abortedRef)
+                credentials.delete(committedRef)
+            }
+        } finally {
+            database.close()
+            root.deleteRecursively()
+        }
+    }
+
+    private fun addSyntheticSegment(root: File, dao: RecorderDao,
+        cameraId: String, order: Long, pinned: Boolean): RecordingSegmentEntity {
+        val id = UUID.randomUUID().toString()
+        val path = "media/v1/$cameraId/video/2026/12/30/1700000000000_$id.mkv"
+        val file = File(root, path)
+        check(file.parentFile!!.mkdirs() || file.parentFile!!.isDirectory)
+        file.writeBytes(ByteArray(100) { 0x5a.toByte() })
+        val row = RecordingSegmentEntity(id, cameraId, "synthetic-session", path,
+            "READY", order, order + 30_000, 30_000, 100, "H264", "LIVE_RTSP",
+            "UNCERTAIN", pinned, order, null)
+        dao.insertSegment(row)
+        return row
+    }
+}
