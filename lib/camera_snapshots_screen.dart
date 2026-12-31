@@ -24,6 +24,7 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
   bool _hasMore = true;
   String _message = '';
   int _generation = 0;
+  DateTime? _selectedDay;
 
   @override
   void initState() {
@@ -41,18 +42,30 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
     if (_loading || (!restart && !_hasMore)) return;
     final generation = ++_generation;
     final cursor = restart || _rows.isEmpty ? null : _rows.last;
+    final day = _selectedDay;
+    final fromUtc = day == null
+        ? null
+        : DateTime(day.year, day.month, day.day).millisecondsSinceEpoch;
+    final toUtc = day == null
+        ? null
+        : DateTime(day.year, day.month, day.day + 1).millisecondsSinceEpoch;
     setState(() {
       _loading = true;
       _message = '';
     });
     try {
+      final request = <String, Object?>{
+        'cameraId': widget.cameraId,
+        'limit': _pageSize,
+        if (cursor != null) 'beforeUtc': cursor.utc,
+        if (cursor != null) 'beforeId': cursor.id,
+      };
+      if (fromUtc != null && toUtc != null) {
+        request['fromUtc'] = fromUtc;
+        request['toUtc'] = toUtc;
+      }
       final raw = await _channel
-          .invokeMethod<List<dynamic>>('listCameraSnapshots', {
-            'cameraId': widget.cameraId,
-            'limit': _pageSize,
-            if (cursor != null) 'beforeUtc': cursor.utc,
-            if (cursor != null) 'beforeId': cursor.id,
-          })
+          .invokeMethod<List<dynamic>>('listCameraSnapshots', request)
           .timeout(const Duration(seconds: 8));
       if (!mounted || generation != _generation) return;
       final page = (raw ?? [])
@@ -90,6 +103,30 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
         _message = 'Images could not be loaded.';
       });
     }
+  }
+
+  void _selectDay(DateTime? day) {
+    if (_selectedDay == day) return;
+    _generation++;
+    setState(() {
+      _selectedDay = day;
+      _rows.clear();
+      _loading = false;
+      _hasMore = true;
+      _message = '';
+    });
+    _load();
+  }
+
+  Future<void> _pickDay() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: now,
+      initialDate: _selectedDay ?? now,
+    );
+    if (picked != null && mounted) _selectDay(picked);
   }
 
   Future<void> _open(String imageId) async {
@@ -176,11 +213,41 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
     }
   }
 
+  Future<void> _export(_ImageRow row) async {
+    try {
+      await _channel
+          .invokeMethod<String>('exportCameraSnapshot', {
+            'cameraId': widget.cameraId,
+            'imageId': row.id,
+          })
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Image export could not open.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text('${widget.cameraName} images')),
     body: Column(
       children: [
+        Row(
+          children: [
+            TextButton(
+              onPressed: _pickDay,
+              child: Text(
+                _selectedDay == null
+                    ? 'Filter images by day'
+                    : 'Day: ${_selectedDay!.year}-${_selectedDay!.month.toString().padLeft(2, '0')}-${_selectedDay!.day.toString().padLeft(2, '0')}',
+              ),
+            ),
+            if (_selectedDay != null)
+              TextButton(
+                onPressed: () => _selectDay(null),
+                child: const Text('All dates'),
+              ),
+          ],
+        ),
         TextButton(
           onPressed: _loading ? null : () => _load(restart: true),
           child: const Text('Refresh images'),
@@ -222,6 +289,7 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
                         onSelected: (action) {
                           if (action == 'pin') _setPinned(row);
                           if (action == 'delete') _delete(row);
+                          if (action == 'export') _export(row);
                         },
                         itemBuilder: (_) => [
                           PopupMenuItem(
@@ -229,6 +297,10 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
                             child: Text(
                               row.pinned ? 'Unpin image' : 'Pin image',
                             ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'export',
+                            child: Text('Export image locally'),
                           ),
                           if (!row.pinned)
                             const PopupMenuItem(

@@ -988,6 +988,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Image actions'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Export image locally'));
+    await tester.pumpAndSettle();
+    expect(actions.last.method, 'exportCameraSnapshot');
+    expect(actions.last.arguments, {'cameraId': cameraId, 'imageId': imageId});
+    await tester.tap(find.byTooltip('Image actions'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Pin image'));
     await tester.pumpAndSettle();
     expect(actions.last.method, 'setCameraSnapshotPinned');
@@ -1013,6 +1019,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(actions.last.method, 'deleteCameraSnapshot');
     expect(actions.last.arguments, {'cameraId': cameraId, 'imageId': imageId});
+  });
+
+  testWidgets('image day filter stays inside the selected camera', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    final pages = <Map<dynamic, dynamic>>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'listCameraSnapshots') {
+        pages.add(call.arguments as Map);
+        return <Map<String, Object?>>[];
+      }
+      return null;
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CameraSnapshotsScreen(cameraId: cameraId, cameraName: 'Imou'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Filter images by day'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    final today = DateTime.now();
+    expect(pages.last, {
+      'cameraId': cameraId,
+      'limit': 50,
+      'fromUtc': DateTime(
+        today.year,
+        today.month,
+        today.day,
+      ).millisecondsSinceEpoch,
+      'toUtc': DateTime(
+        today.year,
+        today.month,
+        today.day + 1,
+      ).millisecondsSinceEpoch,
+    });
+    await tester.tap(find.text('All dates'));
+    await tester.pumpAndSettle();
+    expect(pages.last, {'cameraId': cameraId, 'limit': 50});
   });
 
   testWidgets('coverage gaps page stays scoped to its camera', (tester) async {

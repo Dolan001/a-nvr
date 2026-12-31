@@ -21,6 +21,15 @@ internal interface SnapshotDao {
     fun readyPage(cameraId: String, beforeUtc: Long?, beforeId: String?,
         limit: Int): List<SnapshotEntity>
 
+    @Query("SELECT * FROM snapshot WHERE cameraId = :cameraId " +
+        "AND state IN ('READY', 'RECOVERED') " +
+        "AND capturedUtc >= :fromUtc AND capturedUtc < :toUtc " +
+        "AND (:beforeUtc IS NULL OR capturedUtc < :beforeUtc OR " +
+        "(capturedUtc = :beforeUtc AND id < :beforeId)) " +
+        "ORDER BY capturedUtc DESC, id DESC LIMIT :limit")
+    fun readyPageFiltered(cameraId: String, fromUtc: Long, toUtc: Long,
+        beforeUtc: Long?, beforeId: String?, limit: Int): List<SnapshotEntity>
+
     @Query("SELECT * FROM snapshot WHERE cameraId = :cameraId AND " +
         "state IN ('WRITING', 'FINALIZING') ORDER BY createdUtc ASC LIMIT :limit")
     fun unsettled(cameraId: String, limit: Int): List<SnapshotEntity>

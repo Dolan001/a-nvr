@@ -62,6 +62,9 @@
             android:name=".SnapshotViewActivity"
             android:exported="false"/>
         <activity
+            android:name=".SnapshotExportActivity"
+            android:exported="false"/>
+        <activity
             android:name=".ContinuousExportActivity"
             android:exported="false"/>
         <activity

@@ -408,9 +408,14 @@ class MainActivity : FlutterActivity() {
                         val limit = (args?.get("limit") as? Number)?.toInt() ?: 50
                         val beforeUtc = (args?.get("beforeUtc") as? Number)?.toLong()
                         val beforeId = args?.get("beforeId") as? String
+                        val fromUtc = (args?.get("fromUtc") as? Number)?.toLong()
+                        val toUtc = (args?.get("toUtc") as? Number)?.toLong()
                         if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
                             limit !in 1..100 || (beforeUtc == null) != (beforeId == null) ||
-                            (beforeId != null && !CameraSecretEnvelope.isValidCameraId(beforeId))) {
+                            (beforeId != null && !CameraSecretEnvelope.isValidCameraId(beforeId)) ||
+                            (fromUtc == null) != (toUtc == null) ||
+                            (fromUtc != null && (fromUtc <= 0 || toUtc!! <= fromUtc ||
+                                toUtc - fromUtc > 90_000_000L))) {
                             result.error("INVALID_INPUT", "Select one camera image page.", null)
                             return@setMethodCallHandler
                         }
@@ -421,7 +426,10 @@ class MainActivity : FlutterActivity() {
                                     throw IllegalStateException("Image path reconciliation failed")
                                 if (!SnapshotRecovery.reconcileDeleting(cameraId, filesDir, dao))
                                     throw IllegalStateException("Image deletion reconciliation failed")
-                                dao.readyPage(cameraId, beforeUtc, beforeId, limit)
+                                (if (fromUtc == null || toUtc == null)
+                                    dao.readyPage(cameraId, beforeUtc, beforeId, limit)
+                                else dao.readyPageFiltered(cameraId, fromUtc, toUtc,
+                                    beforeUtc, beforeId, limit))
                                     .map { row -> mapOf("imageId" to row.id,
                                         "capturedUtc" to row.capturedUtc,
                                         "byteSize" to row.byteSize,
@@ -517,6 +525,36 @@ class MainActivity : FlutterActivity() {
                                     "This image is protected, in use or unavailable.", null)
                             }
                         }, "a-nvr-image-delete").start()
+                    }
+                    "exportCameraSnapshot" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val imageId = args?.get("imageId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            !CameraSecretEnvelope.isValidCameraId(imageId)) {
+                            result.error("INVALID_INPUT", "Select one camera image.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val ready = try {
+                                val dao = ANvrDatabase.get(applicationContext).snapshots()
+                                SnapshotRecovery.repairReadyPaths(cameraId, filesDir, dao) &&
+                                    dao.find(cameraId, imageId)?.state in setOf("READY", "RECOVERED")
+                            } catch (_: Exception) { false }
+                            runOnUiThread {
+                                if (!ready) result.error("NOT_FOUND",
+                                    "Image is unavailable for this camera.", null)
+                                else try {
+                                    startActivity(Intent(this, SnapshotExportActivity::class.java)
+                                        .putExtra(SnapshotExportActivity.CAMERA_ID, cameraId)
+                                        .putExtra(SnapshotExportActivity.IMAGE_ID, imageId))
+                                    result.success("OPENED")
+                                } catch (_: RuntimeException) {
+                                    result.error("EXPORT_UNAVAILABLE",
+                                        "Document picker could not open.", null)
+                                }
+                            }
+                        }, "a-nvr-image-export").start()
                     }
                     "startSavedCameraTest" -> {
                         val args = call.arguments as? Map<*, *>

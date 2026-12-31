@@ -321,6 +321,10 @@ class RetentionInstrumentation : Instrumentation() {
             check(images.find(cameraId, imageId)?.relativePath ==
                 imagePartPath.removeSuffix(".part"))
             check(images.readyPage(cameraId, null, null, 10).single().id == imageId)
+            check(images.readyPageFiltered(cameraId, 1_800_000_000_000,
+                1_800_000_000_001, null, null, 10).single().id == imageId)
+            check(images.readyPageFiltered(cameraId, 1_800_000_000_001,
+                1_800_000_000_002, null, null, 10).isEmpty())
             check(images.readyPage(UUID.randomUUID().toString(),
                 null, null, 10).isEmpty())
             check(!imagePart.exists())
