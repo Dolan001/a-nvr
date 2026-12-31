@@ -20,6 +20,8 @@ class MainActivity : FlutterActivity() {
     private val eventServiceProbing = AtomicBoolean(false)
     private val cameraSaving = AtomicBoolean(false)
     private val cameraListing = AtomicBoolean(false)
+    private val continuousStartPending = AtomicBoolean(false)
+    private val policySaving = AtomicBoolean(false)
     private var stateChannel: MethodChannel? = null
     private val stateListener: (String) -> Unit = { value ->
         stateChannel?.invokeMethod("phaseZeroStateChanged", value)
@@ -384,18 +386,45 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
                         if (ContinuousRecordingService.activeCameraId.get() != null ||
+                            ContinuousRecordingService.cameraSetupUpdatePending.get() ||
+                            policySaving.get() ||
                             PhaseZeroStatePolicy.isTransient(PhaseZeroRecordingService.reconciledState())) {
                             result.error("BUSY", "Finish the active camera operation first.", null)
                             return@setMethodCallHandler
                         }
-                        try {
-                            startForegroundService(Intent(this, ContinuousRecordingService::class.java)
-                                .setAction(ContinuousRecordingService.START)
-                                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId))
-                            result.success("START_ACCEPTED")
-                        } catch (_: RuntimeException) {
-                            result.error("FGS_NOT_ALLOWED", "Android did not allow recording to start.", null)
+                        if (!continuousStartPending.compareAndSet(false, true)) {
+                            result.error("BUSY", "A camera start is already pending.", null)
+                            return@setMethodCallHandler
                         }
+                        Thread({
+                            val allowed = try {
+                                val database = ANvrDatabase.get(applicationContext)
+                                val camera = database.cameras().find(cameraId)
+                                if (camera == null || !camera.enabled) "CAMERA_UNAVAILABLE"
+                                else CaptureModePolicy.continuousStartError(
+                                    database.recorder().policy(cameraId)?.mode ?: "CONTINUOUS")
+                                    ?: "OK"
+                            } catch (_: Exception) { "STORAGE_ERROR" }
+                            runOnUiThread {
+                                try {
+                                    if (allowed != "OK") result.error(allowed,
+                                        "Recording is unavailable for this camera policy.", null)
+                                    else if (ContinuousRecordingService.activeCameraId.get() != null ||
+                                        ContinuousRecordingService.cameraSetupUpdatePending.get())
+                                        result.error("BUSY", "A camera operation is active.", null)
+                                    else {
+                                        startForegroundService(Intent(this,
+                                            ContinuousRecordingService::class.java)
+                                            .setAction(ContinuousRecordingService.START)
+                                            .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId))
+                                        result.success("START_ACCEPTED")
+                                    }
+                                } catch (_: RuntimeException) {
+                                    result.error("FGS_NOT_ALLOWED",
+                                        "Android did not allow recording to start.", null)
+                                } finally { continuousStartPending.set(false) }
+                            }
+                        }, "a-nvr-continuous-start-check").start()
                     }
                     "stopContinuousRecording" -> {
                         val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId") as? String ?: ""
@@ -468,6 +497,7 @@ class MainActivity : FlutterActivity() {
                                     val quota = RecorderPolicyRules.defaultQuotaBytes(
                                         volume.availableBytes, reserve)
                                     mapOf("segmentSeconds" to (saved?.segmentSeconds ?: 60),
+                                        "mode" to (saved?.mode ?: "CONTINUOUS"),
                                         "quotaBytes" to (saved?.quotaBytes ?: quota),
                                         "retentionDays" to saved?.retentionDays,
                                         "reserveBytes" to (saved?.reserveBytes ?: reserve),
@@ -492,11 +522,24 @@ class MainActivity : FlutterActivity() {
                         val ageValue = args?.get("retentionDays")
                         val retentionDays = if (ageValue == null || ageValue == 0) null
                             else (ageValue as? Number)?.toInt() ?: -1
+                        val requestedMode = args?.get("mode") as? String
+                        if (requestedMode != null && !CaptureModePolicy.canSave(requestedMode)) {
+                            if (requestedMode == "CAMERA_EVENT") result.error(
+                                "EVENT_SOURCE_UNVERIFIED",
+                                "Camera-event mode needs a verified local event source.", null)
+                            else result.error("INVALID_INPUT", "Unknown capture mode.", null)
+                            return@setMethodCallHandler
+                        }
                         if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
                             ContinuousRecordingService.activeCameraId.get() != null ||
+                            continuousStartPending.get() ||
                             PhaseZeroStatePolicy.isTransient(
                                 PhaseZeroRecordingService.reconciledState())) {
                             result.error("BUSY", "Stop recording before changing policy.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!policySaving.compareAndSet(false, true)) {
+                            result.error("BUSY", "A policy change is already active.", null)
                             return@setMethodCallHandler
                         }
                         Thread({
@@ -504,10 +547,13 @@ class MainActivity : FlutterActivity() {
                                 val database = ANvrDatabase.get(applicationContext)
                                 if (database.cameras().find(cameraId) == null) false
                                 else {
+                                    val mode = requestedMode ?:
+                                        database.recorder().policy(cameraId)?.mode ?: "CONTINUOUS"
                                     val volume = StatFs(filesDir.absolutePath)
                                     val reserve = RecorderPolicyRules.defaultReserveBytes(
                                         volume.totalBytes)
-                                    if (!RecorderPolicyRules.valid(seconds, quotaBytes,
+                                    if (!CaptureModePolicy.canSave(mode) ||
+                                        !RecorderPolicyRules.valid(seconds, quotaBytes,
                                             reserve, retentionDays) ||
                                         volume.availableBytes < reserve ||
                                         ContinuousRecordingService.activeCameraId.get() != null)
@@ -515,12 +561,13 @@ class MainActivity : FlutterActivity() {
                                     else {
                                         database.recorder().savePolicy(RecorderPolicyEntity(
                                             cameraId, seconds, quotaBytes, reserve, retentionDays,
-                                            System.currentTimeMillis()))
+                                            System.currentTimeMillis(), mode))
                                         true
                                     }
                                 }
                             } catch (_: Exception) { false }
                             runOnUiThread {
+                                policySaving.set(false)
                                 if (saved) result.success("SAVED")
                                 else result.error("POLICY_INVALID",
                                     "Recording policy could not be saved.", null)

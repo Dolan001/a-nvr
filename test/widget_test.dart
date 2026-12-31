@@ -1019,8 +1019,9 @@ void main() {
       'segmentSeconds': 60,
       'quotaBytes': 1073741824,
       'retentionDays': 0,
+      'mode': 'CONTINUOUS',
     });
-    await tester.tap(find.text('Off'));
+    await tester.tap(find.text('Off').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('1 day').last);
     await tester.pumpAndSettle();
@@ -1030,6 +1031,17 @@ void main() {
     await tester.tap(find.text('Enable age retention'));
     await tester.pumpAndSettle();
     expect(saved?['retentionDays'], 1);
+    expect(
+      find.textContaining('Camera-event mode is unavailable'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Continuous video'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Off').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save recording settings'));
+    await tester.pumpAndSettle();
+    expect(saved?['mode'], 'OFF');
   });
 
   testWidgets('missing password after endpoint selection does not start', (

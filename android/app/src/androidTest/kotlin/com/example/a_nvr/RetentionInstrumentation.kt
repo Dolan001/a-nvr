@@ -101,6 +101,7 @@ class RetentionInstrumentation : Instrumentation() {
         check(matches.size == 1)
         val policy = checkNotNull(database.recorder().policy(matches.single().id))
         check(policy.segmentSeconds == 60)
+        check(policy.mode == "CONTINUOUS")
         check(policy.quotaBytes == 1024L * 1024 * 1024)
         check(policy.retentionDays == null)
     }
@@ -115,6 +116,15 @@ class RetentionInstrumentation : Instrumentation() {
             val cameraId = UUID.randomUUID().toString()
             database.cameras().insert(CameraEntity(cameraId, "Fixture", "", 0, "",
                 "", null, "MAIN", false, 1, 1, true))
+            dao.savePolicy(RecorderPolicyEntity(cameraId, 60,
+                1024L * 1024 * 1024, 2L * 1024 * 1024 * 1024,
+                null, 1, "OFF"))
+            check(dao.policy(cameraId)?.mode == "OFF")
+            check(CaptureModePolicy.continuousStartError("OFF") == "POLICY_OFF")
+            check(CaptureModePolicy.continuousStartError("CONTINUOUS") == null)
+            check(!CaptureModePolicy.canSave("CAMERA_EVENT"))
+            check(CaptureModePolicy.continuousStartError("CAMERA_EVENT") ==
+                "EVENT_SOURCE_UNVERIFIED")
             val oldest = addSyntheticSegment(root, dao, cameraId, 1, false)
             val pinned = addSyntheticSegment(root, dao, cameraId, 2, true)
             val leased = addSyntheticSegment(root, dao, cameraId, 3, false)

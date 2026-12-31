@@ -127,6 +127,9 @@ internal class ContinuousRecordingService : Service() {
             if (!RecorderPolicyRules.valid(policy.segmentSeconds, policy.quotaBytes,
                     policy.reserveBytes, policy.retentionDays))
                 throw RecorderFailure("INVALID_POLICY")
+            CaptureModePolicy.continuousStartError(policy.mode)?.let {
+                throw RecorderFailure(it)
+            }
             val old = dao.intent(cameraId)
             if (!RecorderRecovery.reconcile(cameraId, filesDir, dao))
                 throw RecorderFailure("RECOVERY_REQUIRED")

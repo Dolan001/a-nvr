@@ -32,6 +32,7 @@ class _CameraRecordingSettingsScreenState
   int _currentAgeDays = 0;
   int _availableBytes = 0;
   int _reserveBytes = 0;
+  String _mode = 'CONTINUOUS';
   bool _busy = true;
   String _message = '';
 
@@ -54,13 +55,16 @@ class _CameraRecordingSettingsScreenState
       final available = raw?['availableBytes'];
       final reserve = raw?['recommendedReserveBytes'];
       final age = raw?['retentionDays'];
+      final mode = raw?['mode'] ?? 'CONTINUOUS';
       if (seconds is! int ||
           !_segmentChoices.contains(seconds) ||
           quota is! int ||
           quota < _gib ||
           available is! int ||
           reserve is! int ||
-          (age != null && (age is! int || !_ageChoices.contains(age)))) {
+          (age != null && (age is! int || !_ageChoices.contains(age))) ||
+          mode is! String ||
+          !const {'OFF', 'CONTINUOUS'}.contains(mode)) {
         throw const FormatException('Invalid policy response');
       }
       setState(() {
@@ -71,6 +75,7 @@ class _CameraRecordingSettingsScreenState
         _currentAgeDays = _ageDays;
         _availableBytes = available;
         _reserveBytes = reserve;
+        _mode = mode;
         _busy = false;
       });
     } catch (_) {
@@ -145,6 +150,7 @@ class _CameraRecordingSettingsScreenState
             'segmentSeconds': seconds,
             'quotaBytes': quotaBytes,
             'retentionDays': _ageDays,
+            'mode': _mode,
           })
           .timeout(const Duration(seconds: 8));
       if (!mounted) return;
@@ -170,12 +176,30 @@ class _CameraRecordingSettingsScreenState
     appBar: AppBar(title: Text('${widget.cameraName} recording settings')),
     body: Padding(
       padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: ListView(
         children: [
           if (_busy && _segmentSeconds == null)
             const CircularProgressIndicator(),
           if (_segmentSeconds != null) ...[
+            const Text('Capture mode for this camera'),
+            DropdownButton<String>(
+              value: _mode,
+              items: const [
+                DropdownMenuItem(value: 'OFF', child: Text('Off')),
+                DropdownMenuItem(
+                  value: 'CONTINUOUS',
+                  child: Text('Continuous video'),
+                ),
+              ],
+              onChanged: _busy
+                  ? null
+                  : (value) => setState(() => _mode = value ?? _mode),
+            ),
+            const Text(
+              'Camera-event mode is unavailable: no verified local '
+              'camera-origin event source. It will never fall back to motion '
+              'inferred from the video.',
+            ),
             const Text('Segment target (keyframe aligned)'),
             DropdownButton<int>(
               value: _segmentSeconds,
