@@ -155,6 +155,10 @@ internal class ContinuousRecordingService : Service() {
             val old = dao.intent(cameraId)
             if (!RecorderRecovery.reconcile(cameraId, filesDir, dao))
                 throw RecorderFailure("RECOVERY_REQUIRED")
+            if (!SnapshotRecovery.reconcile(cameraId, filesDir, database.snapshots()) ||
+                !SnapshotRecovery.reconcileDeleting(cameraId, filesDir,
+                    database.snapshots()))
+                throw RecorderFailure("IMAGE_RECOVERY_REQUIRED")
             database.runInTransaction {
                 if (old?.activeSessionId != null) {
                     val previous = dao.session(cameraId, old.activeSessionId)
@@ -188,7 +192,8 @@ internal class ContinuousRecordingService : Service() {
                 wakeLock.acquire((policy.segmentSeconds * 3L + 30L) * 1000L)
                 if (!RetentionCoordinator.enforce(cameraId, filesDir, dao,
                         policy.quotaBytes, null, policy.retentionDays,
-                        cancelled = stopRequested::get)) {
+                        cancelled = stopRequested::get,
+                        snapshotDao = database.snapshots())) {
                     if (stopRequested.get()) break
                     throw RecorderFailure("STORAGE_QUOTA_BLOCKED")
                 }
@@ -256,7 +261,8 @@ internal class ContinuousRecordingService : Service() {
                 if (!stopRequested.get() &&
                     !RetentionCoordinator.enforce(cameraId, filesDir, dao,
                         policy.quotaBytes, segment.id, policy.retentionDays,
-                        cancelled = stopRequested::get)) {
+                        cancelled = stopRequested::get,
+                        snapshotDao = database.snapshots())) {
                     if (stopRequested.get()) break
                     throw RecorderFailure("STORAGE_QUOTA_BLOCKED")
                 }

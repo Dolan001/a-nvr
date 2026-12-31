@@ -585,6 +585,50 @@ class RetentionInstrumentation : Instrumentation() {
             check(SnapshotRecovery.reconcile(cameraId, root, images))
             check(images.find(cameraId, interruptedId)?.state == "QUARANTINED")
             check(interruptedFile.exists())
+            val imageRetentionCamera = UUID.randomUUID().toString()
+            database.cameras().insert(CameraEntity(imageRetentionCamera,
+                "Image retention fixture", "", 0, "", "", null,
+                "MAIN", false, 1, 1, true))
+            fun addImage(ordinal: Int, pinned: Boolean): SnapshotEntity {
+                val id = UUID.randomUUID().toString()
+                val utc = 1_800_000_100_000L + ordinal
+                val path = "media/v1/$imageRetentionCamera/image/2027/01/15/" +
+                    "${utc}_$id.jpg"
+                val file = File(root, path)
+                check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs())
+                val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+                try {
+                    bitmap.eraseColor(0xff336699.toInt())
+                    file.outputStream().use { output ->
+                        check(bitmap.compress(Bitmap.CompressFormat.JPEG, 80, output))
+                    }
+                } finally { bitmap.recycle() }
+                return SnapshotEntity(id, imageRetentionCamera, null, path,
+                    "READY", utc, file.length(), 8, 8, pinned,
+                    "SYNTHETIC", utc, null).also { images.insert(it) }
+            }
+            val imageCandidate = addImage(1, false)
+            val imagePinned = addImage(2, true)
+            val imageQuota = 64L * 1024 * 1024 + imagePinned.byteSize
+            MediaLeaseRegistry.acquire(imageCandidate.id)
+            try {
+                check(!RetentionCoordinator.enforce(imageRetentionCamera, root, dao,
+                    imageQuota, null, cancelled = { false }, snapshotDao = images))
+                check(images.find(imageRetentionCamera, imageCandidate.id)?.state == "READY")
+            } finally { MediaLeaseRegistry.release(imageCandidate.id) }
+            check(RetentionCoordinator.enforce(imageRetentionCamera, root, dao,
+                imageQuota, null, cancelled = { false }, snapshotDao = images))
+            check(images.find(imageRetentionCamera, imageCandidate.id)?.state == "DELETED")
+            check(images.find(imageRetentionCamera, imagePinned.id)?.state == "READY")
+            check(!File(root, imageCandidate.relativePath).exists())
+            check(File(root, imagePinned.relativePath).isFile)
+            val imageExpired = addImage(3, false)
+            check(RetentionCoordinator.enforce(imageRetentionCamera, root, dao,
+                64L * 1024 * 1024 + 10L * 1024 * 1024, null,
+                retentionDays = 1, nowUtc = imageExpired.capturedUtc + 2L * 86_400_000,
+                cancelled = { false }, snapshotDao = images))
+            check(images.find(imageRetentionCamera, imageExpired.id)?.state == "DELETED")
+            check(images.find(imageRetentionCamera, imagePinned.id)?.state == "READY")
             dao.savePolicy(RecorderPolicyEntity(cameraId, 60,
                 1024L * 1024 * 1024, 2L * 1024 * 1024 * 1024,
                 null, 1, "OFF"))

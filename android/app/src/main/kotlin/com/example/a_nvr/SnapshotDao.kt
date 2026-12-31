@@ -34,6 +34,18 @@ internal interface SnapshotDao {
         "AND state IN ('READY', 'RECOVERED')")
     fun readyCount(cameraId: String): Int
 
+    @Query("SELECT * FROM snapshot WHERE cameraId = :cameraId " +
+        "AND state IN ('READY', 'RECOVERED') AND pinned = 0 " +
+        "ORDER BY capturedUtc ASC, id ASC LIMIT :limit")
+    fun oldestReclaimable(cameraId: String, limit: Int): List<SnapshotEntity>
+
+    @Query("SELECT * FROM snapshot WHERE cameraId = :cameraId " +
+        "AND state IN ('READY', 'RECOVERED') AND pinned = 0 " +
+        "AND capturedUtc < :cutoffUtc " +
+        "ORDER BY capturedUtc ASC, id ASC LIMIT :limit")
+    fun oldestExpired(cameraId: String, cutoffUtc: Long,
+        limit: Int): List<SnapshotEntity>
+
     @Query("SELECT * FROM snapshot WHERE cameraId = :cameraId AND " +
         "state IN ('WRITING', 'FINALIZING') ORDER BY createdUtc ASC LIMIT :limit")
     fun unsettled(cameraId: String, limit: Int): List<SnapshotEntity>
@@ -58,7 +70,7 @@ internal interface SnapshotDao {
     fun quarantine(cameraId: String, id: String, code: String): Int
 
     @Query("SELECT COALESCE(SUM(byteSize), 0) FROM snapshot WHERE cameraId = :cameraId " +
-        "AND state IN ('WRITING', 'FINALIZING', 'READY', 'RECOVERED', 'QUARANTINED')")
+        "AND state IN ('WRITING', 'FINALIZING', 'READY', 'RECOVERED', 'QUARANTINED', 'DELETING')")
     fun ownedBytes(cameraId: String): Long
 
     @Query("UPDATE snapshot SET relativePath = :newPath WHERE cameraId = :cameraId " +
