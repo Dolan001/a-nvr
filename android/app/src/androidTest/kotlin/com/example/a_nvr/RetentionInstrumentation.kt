@@ -31,6 +31,8 @@ class RetentionInstrumentation : Instrumentation() {
     private var verifyIntervalImouSnapshot = false
     private var verifyImageOnlyImou = false
     private var verifyVideoOnlyImou = false
+    private var verifyHomeGridImou = false
+    private var verifyHomeGridRecorderImou = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
@@ -45,6 +47,9 @@ class RetentionInstrumentation : Instrumentation() {
         verifyIntervalImouSnapshot = arguments?.getString("verifyIntervalImouSnapshot") == "true"
         verifyImageOnlyImou = arguments?.getString("verifyImageOnlyImou") == "true"
         verifyVideoOnlyImou = arguments?.getString("verifyVideoOnlyImou") == "true"
+        verifyHomeGridImou = arguments?.getString("verifyHomeGridImou") == "true"
+        verifyHomeGridRecorderImou =
+            arguments?.getString("verifyHomeGridRecorderImou") == "true"
         start()
     }
 
@@ -140,9 +145,27 @@ class RetentionInstrumentation : Instrumentation() {
         } else true
         if (verifyVideoOnlyImou) result.putString("videoOnly",
             if (videoOnlyPassed) "PASS" else "FAIL")
+        val gridPassed = if (verifyHomeGridImou) try {
+            checkHomeGridImou()
+            true
+        } catch (failure: Throwable) {
+            result.putString("homeGridFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyHomeGridImou) result.putString("homeGrid",
+            if (gridPassed) "PASS" else "FAIL")
+        val gridRecorderPassed = if (verifyHomeGridRecorderImou) try {
+            checkHomeGridRecorderImou(result)
+            true
+        } catch (failure: Throwable) {
+            result.putString("homeGridRecorderFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyHomeGridRecorderImou) result.putString("homeGridRecorder",
+            if (gridRecorderPassed) "PASS" else "FAIL")
         finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed &&
                 imagePassed && activeImagePassed && stoppedImagePassed && intervalPassed &&
-                imageOnlyPassed && videoOnlyPassed)
+                imageOnlyPassed && videoOnlyPassed && gridPassed && gridRecorderPassed)
             Activity.RESULT_OK else
             Activity.RESULT_CANCELED, result)
     }
@@ -515,6 +538,98 @@ class RetentionInstrumentation : Instrumentation() {
             }
             recorder.savePolicy(original)
             runOnMainSync { home.finish() }
+        }
+    }
+
+    private fun checkHomeGridImou() {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val cameraId = ANvrDatabase.get(targetContext).cameras().list()
+            .single { it.name == "Imou Ranger 2" }.id
+        val preferences = targetContext.getSharedPreferences("home_layout", 0)
+        val previous = preferences.getString("layout", null)
+        check(preferences.edit().putString("layout", "HOME_GRID").commit())
+        HomeLiveTile.firstFrameCameraId = null
+        val home = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            for (attempt in 0 until 450) {
+                if (HomeLiveTile.firstFrameCameraId == cameraId) break
+                Thread.sleep(100)
+            }
+            check(HomeLiveTile.firstFrameCameraId == cameraId)
+            uiAutomation.executeShellCommand("input keyevent 223").close()
+            var stopped = false
+            for (attempt in 0 until 100) {
+                var active = -1
+                runOnMainSync { active = HomeLiveTileRegistry.activePlayers() }
+                if (active == 0) { stopped = true; break }
+                Thread.sleep(100)
+            }
+            check(stopped)
+        } finally {
+            uiAutomation.executeShellCommand("input keyevent 224").close()
+            runOnMainSync { home.finish() }
+            check(preferences.edit().putString("layout", previous).commit())
+        }
+    }
+
+    private fun checkHomeGridRecorderImou(result: Bundle) {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val database = ANvrDatabase.get(targetContext)
+        val cameraId = database.cameras().list()
+            .single { it.name == "Imou Ranger 2" }.id
+        val recorder = database.recorder()
+        val originalPolicy = recorder.policy(cameraId) ?: error("POLICY_NOT_SAVED")
+        val previousLayout = targetContext.getSharedPreferences("home_layout", 0)
+            .getString("layout", null)
+        val preferences = targetContext.getSharedPreferences("home_layout", 0)
+        val beforeVideo = recorder.readyCount(cameraId)
+        check(preferences.edit().putString("layout", "HOME_GRID").commit())
+        HomeLiveTile.firstFrameCameraId = null
+        val home = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            for (attempt in 0 until 450) {
+                if (HomeLiveTile.firstFrameCameraId == cameraId) break
+                Thread.sleep(100)
+            }
+            check(HomeLiveTile.firstFrameCameraId == cameraId)
+            recorder.savePolicy(originalPolicy.copy(mode = "CONTINUOUS",
+                videoEnabled = true, segmentSeconds = 30,
+                updatedUtc = System.currentTimeMillis()))
+            targetContext.startForegroundService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.START)
+                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId))
+            var previewReleased = false
+            for (attempt in 0 until 100) {
+                var active = -1
+                runOnMainSync { active = HomeLiveTileRegistry.activePlayers() }
+                if (active == 0 && ContinuousRecordingService.activeCameraId.get() == cameraId) {
+                    previewReleased = true
+                    break
+                }
+                Thread.sleep(100)
+            }
+            check(previewReleased)
+            for (attempt in 0 until 900) {
+                if (recorder.readyCount(cameraId) > beforeVideo) break
+                Thread.sleep(100)
+            }
+            check(recorder.readyCount(cameraId) > beforeVideo)
+            result.putString("gridPreviewReleasedForRecorder", "true")
+            result.putString("gridRecorderVideoAdvanced", "true")
+        } finally {
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.STOP))
+            for (attempt in 0 until 200) {
+                if (ContinuousRecordingService.activeCameraId.get() == null) break
+                Thread.sleep(100)
+            }
+            recorder.savePolicy(originalPolicy)
+            runOnMainSync { home.finish() }
+            check(preferences.edit().putString("layout", previousLayout).commit())
         }
     }
 

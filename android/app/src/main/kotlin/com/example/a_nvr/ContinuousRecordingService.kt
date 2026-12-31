@@ -82,6 +82,7 @@ internal class ContinuousRecordingService : Service() {
             return START_NOT_STICKY
         }
         if (!activeCameraId.compareAndSet(null, cameraId)) return START_NOT_STICKY
+        HomeLiveTileRegistry.recorderStarting()
         skippedImageIntervals.set(0)
         try {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -95,6 +96,7 @@ internal class ContinuousRecordingService : Service() {
             worker?.start()
         } catch (_: Exception) {
             activeCameraId.compareAndSet(cameraId, null)
+            HomeLiveTileRegistry.recorderFinished()
             stopSelf(startId)
         }
         return START_NOT_STICKY
@@ -104,6 +106,7 @@ internal class ContinuousRecordingService : Service() {
         val database = try { ANvrDatabase.get(applicationContext) }
             catch (_: Exception) {
                 activeCameraId.compareAndSet(cameraId, null)
+                HomeLiveTileRegistry.recorderFinished()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return
@@ -316,6 +319,7 @@ internal class ContinuousRecordingService : Service() {
                 }
             } catch (_: Exception) { }
             activeCameraId.compareAndSet(cameraId, null)
+            HomeLiveTileRegistry.recorderFinished()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }

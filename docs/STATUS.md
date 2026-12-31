@@ -8,12 +8,23 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 | 0 | BLOCKED | Owner identified the played Imou view; fresh S10e tests passed bounded capture, route source check, metadata, visual playback, short locked-screen capture and explicit Stop. Long background/event/dual-camera/offline gates remain unverified |
 | 1 | IN PROGRESS | Saved Imou setup and bounded saved-ID capture passed on the S10e; versioned bridge and full setup lifecycle remain open |
 | 2 | IN PROGRESS | Early native continuous service built and installed; owner confirmed STOPPED and playback after both the first run (2 verified segments) and the locked run (17 verified segments). Recovery and retention gates remain open |
-| 3 | IN PROGRESS | Camera-scoped video and image lists, manual and interval Imou JPEGs, and image-only capture passed bounded device checks; Home Live Grid and complete offline library remain open |
+| 3 | IN PROGRESS | Camera-scoped video and image lists, manual and interval Imou JPEGs, image-only capture, and a bounded one-camera Home Live Grid passed device checks; complete library and dual-camera grid remain open |
 | 4 | NOT RUN | pending |
 | 5–6 | DEFERRED | optional |
 
 ## Current next action
 Imou continuous foundation implementation is in progress by explicit owner direction (ADR-025), while Phase 0 stays BLOCKED. Keep the private `.mkv.part` files untrusted; fresh clips passed bounded native capture, socket source check, metadata and owner-observed visual playback on the S10e, including 5-minute and 30-minute locked-screen runs, one task-swipe and one no-WAN Wi-Fi capture. Explicit Stop and controlled process-death classification passed; seeking and file repair remain unverified. Imou's bounded live preview and a five-minute main-record/substream-preview overlap passed with owner-observed moving video and playback; using the main stream for both failed with `SHORT_CAPTURE`. Meari local access is deferred by the owner; Meari and dual-camera gates remain BLOCKED. Imou's camera-native event capability remains unknown after HTTP, multicast and selected-camera unicast probes. Manual phone hotspot moved to future development in docs/18_WIFI_ONLY_SCOPE.md and is no longer a P0 gate. The S10e has no SIM or household mobile-data connection, so the mobile-data-on route test needs a different device/service. The one-shot service does not publish completed recordings; no production recording claim is made.
+
+## Home Camera List and Imou Live Grid — 31 December 2026
+
+Home now opens in Camera List by default. It loads saved camera IDs, names, policy and native recorder state without starting a player; actions open camera-scoped recordings/images/settings/setup, live view, and Start/Stop. The List/Live Grid choice is saved in private Android preferences. Live Grid creates at most two native Media3 tiles only while Home is foreground and visible, routes RTSP through the matching Wi-Fi `Network.socketFactory`, mutes audio, uses saved credentials only in native memory, and releases decoders on layout change, route navigation, lock or recorder start. A tile pauses during recording; the recorder remains service-owned. The previous Phase 0 screen is reachable as Add camera / diagnostics.
+
+| Check | Status | Evidence / remaining work |
+|---|---|---|
+| Home list, layout and camera-scoped actions | PASS (widget) | `flutter test --reporter expanded` 48/48, exit 0, including default list with no `AndroidView`, ID-only Start, layout save/restore and preview-paused state while recording. `flutter analyze` exit 0. Native preference setter, camera setup return path and two-camera list ordering have not yet been exercised on the device. |
+| Imou grid first frame and lock release | PASS (bounded S10e) | `adb shell am instrument -w -e verifyHomeGridImou true ...RetentionInstrumentation` returned `homeGrid=PASS`, `retention=PASS`, code -1. It observed Media3's first-frame callback for the saved Imou UUID, locked the display and found zero active native players; it restored the prior layout and woke the phone. No screenshot or footage was exported. |
+| Preview priority with recording | PASS (bounded S10e) | `-e verifyHomeGridRecorderImou true` returned `gridPreviewReleasedForRecorder=true`, `gridRecorderVideoAdvanced=true`, `homeGridRecorder=PASS`, `retention=PASS`, code -1. The test started from a rendered Imou tile, released the preview when the native service started, and waited for a new verified 30-second segment. It stopped the service and restored policy/layout. |
+| Dual grid, resource profile and background reacquisition | BLOCKED / NOT RUN | Meari is deferred by owner direction. No two-camera physical test, profile build performance measurement or unlocked-grid reacquisition check exists yet. One camera's bounded first-frame result does not prove those gates. |
 
 ## Imou output switches and image-only capture — 31 December 2026
 

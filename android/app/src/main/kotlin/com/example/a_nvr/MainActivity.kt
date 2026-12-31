@@ -35,19 +35,51 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         PhaseZeroRecordingService.addStateListener(stateListener)
+        HomeLiveTileRegistry.resumeAll()
     }
 
     override fun onPause() {
+        HomeLiveTileRegistry.pauseAll()
         PhaseZeroRecordingService.removeStateListener(stateListener)
         super.onPause()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "a_nvr/live_tile", HomeLiveTileFactory())
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "a_nvr/phase0")
         stateChannel = channel
         channel.setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "getHomeLayout" -> {
+                        Thread({
+                            val saved = try {
+                                getSharedPreferences("home_layout", MODE_PRIVATE)
+                                    .getString("layout", "HOME_LIST")
+                            } catch (_: Exception) { "HOME_LIST" }
+                            runOnUiThread { result.success(
+                                if (saved == "HOME_GRID") "HOME_GRID" else "HOME_LIST") }
+                        }, "a-nvr-home-layout-read").start()
+                    }
+                    "setHomeLayout" -> {
+                        val layout = (call.arguments as? Map<*, *>)?.get("layout") as? String
+                        if (layout !in setOf("HOME_LIST", "HOME_GRID")) {
+                            result.error("INVALID_INPUT", "Choose a Home layout.", null)
+                        } else {
+                            Thread({
+                                val saved = try {
+                                    getSharedPreferences("home_layout", MODE_PRIVATE)
+                                        .edit().putString("layout", layout).commit()
+                                } catch (_: Exception) { false }
+                                runOnUiThread {
+                                    if (saved) result.success(layout)
+                                    else result.error("STORAGE_ERROR",
+                                        "Home layout was not saved.", null)
+                                }
+                            }, "a-nvr-home-layout-save").start()
+                        }
+                    }
                     "saveCamera" -> {
                         val args = call.arguments as? Map<*, *>
                         val name = (args?.get("name") as? String)?.trim() ?: ""

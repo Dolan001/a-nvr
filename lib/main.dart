@@ -7,6 +7,7 @@ import 'camera_recordings_screen.dart';
 import 'camera_recording_settings_screen.dart';
 import 'camera_setup_screen.dart';
 import 'camera_snapshots_screen.dart';
+import 'camera_home_screen.dart';
 
 void main() => runApp(const ANvrApp());
 
@@ -17,7 +18,9 @@ class ANvrApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'A-NVR',
     theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue)),
-    home: const FeasibilityScreen(),
+    home: CameraHomeScreen(
+      diagnosticsBuilder: (_) => const FeasibilityScreen(),
+    ),
   );
 }
 

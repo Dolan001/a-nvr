@@ -28,7 +28,7 @@ void main() {
       if (call.method == 'getPhaseZeroState') return 'IDLE';
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     expect(find.text('Recording unverified'), findsOneWidget);
     expect(find.text('Android API 31'), findsOneWidget);
@@ -52,7 +52,7 @@ void main() {
       if (call.method == 'getPhaseZeroState') return 'RUNNING_UNVERIFIED';
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     expect(find.text('Capture state: RUNNING_UNVERIFIED'), findsOneWidget);
     expect(
@@ -78,7 +78,7 @@ void main() {
       if (call.method == 'getPhaseZeroState') return state;
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     expect(find.text('Capture state: RUNNING_UNVERIFIED'), findsOneWidget);
     state = 'CONTAINER_METADATA_OK';
@@ -94,7 +94,7 @@ void main() {
       if (call.method == 'getPhaseZeroState') return 'INTERRUPTED';
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     expect(find.text('Capture state: INTERRUPTED'), findsOneWidget);
     expect(find.text('Recording unverified'), findsOneWidget);
@@ -118,7 +118,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
@@ -157,7 +157,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
@@ -196,7 +196,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
@@ -231,7 +231,7 @@ void main() {
       if (call.method == 'probeStandardOnvifPath') return 'STANDARD_TIMEOUT';
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Check standard local ONVIF path'),
@@ -260,7 +260,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Check standard local ONVIF path'),
@@ -287,7 +287,7 @@ void main() {
       if (call.method == 'probeOnvifEventService') return 'NO_ONVIF_REPLY';
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Check camera ONVIF event service'),
@@ -316,7 +316,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Check camera ONVIF event service'),
@@ -342,7 +342,7 @@ void main() {
       if (call.method == 'getPhaseZeroState') return 'RUNNING_UNVERIFIED';
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Refresh test result'),
@@ -372,7 +372,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
@@ -445,7 +445,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
@@ -498,7 +498,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Test saved Imou Ranger 2 for selected length'),
@@ -576,7 +576,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Live Imou Ranger 2'),
@@ -690,7 +690,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Capture one Imou image'),
@@ -726,7 +726,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Refresh Imou Ranger 2 recorder state'),
@@ -771,7 +771,7 @@ void main() {
       if (call.method == 'startContinuousRecording') starts++;
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Start Imou Ranger 2 capture'),
@@ -816,7 +816,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Start Imou Ranger 2 capture'),
@@ -1352,7 +1352,7 @@ void main() {
       if (call.method == 'startPhaseZero') recordingCalls++;
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.widgetWithText(TextField, 'Camera username'),
@@ -1395,7 +1395,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Recording test length'),
@@ -1428,7 +1428,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
@@ -1490,7 +1490,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.widgetWithText(TextField, 'Camera password'),
@@ -1526,7 +1526,7 @@ void main() {
       if (call.method == 'getPhaseZeroState') return 'IDLE';
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Existing Wi-Fi LAN'),
@@ -1545,7 +1545,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Start 30-second test'),
@@ -1571,7 +1571,7 @@ void main() {
       if (call.method == 'startPhaseZero') return 'QUEUED';
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Start 30-second test'),
@@ -1600,7 +1600,7 @@ void main() {
       if (call.method == 'startPhaseZero') return 'QUEUED';
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Start 30-second test'),
@@ -1631,7 +1631,7 @@ void main() {
       if (call.method == 'startPhaseZero') return 'QUEUED';
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Start 30-second test'),
@@ -1663,7 +1663,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Check newest private clip'),
@@ -1690,7 +1690,7 @@ void main() {
       if (call.method == 'decodeNewestPhaseZeroClip') return 'DECODE_OK';
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Decode newest private clip on phone'),
@@ -1719,7 +1719,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     expect(opened, isFalse);
     await tester.scrollUntilVisible(
@@ -1746,7 +1746,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Play metadata-verified test clip on phone'),
@@ -1779,7 +1779,7 @@ void main() {
         }
         return null;
       });
-      await tester.pumpWidget(const ANvrApp());
+      await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.widgetWithText(TextField, 'Camera username'),
@@ -1892,7 +1892,7 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Find local camera endpoints'));
     await tester.pumpAndSettle();
@@ -1944,7 +1944,7 @@ void main() {
       if (call.method == 'discoverImouCandidates') return <Object>[];
       return null;
     });
-    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpWidget(const MaterialApp(home: FeasibilityScreen()));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Find local camera endpoints'));
     await tester.pumpAndSettle();
@@ -1961,5 +1961,78 @@ void main() {
       find.widgetWithText(TextField, 'Camera LAN IPv4 address'),
     );
     expect(field.controller?.text, isEmpty);
+  });
+
+  testWidgets('Home defaults to a camera list with no live decoder', (tester) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    Map<dynamic, dynamic>? started;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getHomeLayout') return 'HOME_LIST';
+      if (call.method == 'listSavedCameras') {
+        return <Map<String, Object?>>[
+          {'cameraId': cameraId, 'name': 'Imou Ranger 2', 'enabled': true,
+            'mode': 'CONTINUOUS', 'videoEnabled': true, 'imageEnabled': false},
+        ];
+      }
+      if (call.method == 'getContinuousStatus') {
+        return {'state': 'STOPPED', 'active': false, 'readySegments': 2};
+      }
+      if (call.method == 'startContinuousRecording') {
+        started = call.arguments as Map;
+        return 'START_ACCEPTED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Imou Ranger 2'), findsOneWidget);
+    expect(find.text('Recorder: STOPPED'), findsOneWidget);
+    expect(find.byType(AndroidView), findsNothing);
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    expect(started, {'cameraId': cameraId});
+  });
+
+  testWidgets('Home layout selection is saved and restored', (tester) async {
+    var layout = 'HOME_LIST';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getHomeLayout') return layout;
+      if (call.method == 'setHomeLayout') {
+        layout = (call.arguments as Map)['layout'] as String;
+        return layout;
+      }
+      if (call.method == 'listSavedCameras') return <Object>[];
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Live Grid'));
+    await tester.pumpAndSettle();
+    expect(layout, 'HOME_GRID');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    expect(tester.widget<SegmentedButton<String>>(
+      find.byType(SegmentedButton<String>)).selected, {'HOME_GRID'});
+  });
+
+  testWidgets('Home grid pauses previews while the recorder is active', (tester) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getHomeLayout') return 'HOME_GRID';
+      if (call.method == 'listSavedCameras') {
+        return <Map<String, Object?>>[
+          {'cameraId': cameraId, 'name': 'Imou Ranger 2', 'enabled': true},
+        ];
+      }
+      if (call.method == 'getContinuousStatus') {
+        return {'state': 'RECORDING', 'active': true, 'readySegments': 1};
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Preview paused for recording'), findsOneWidget);
+    expect(find.byType(AndroidView), findsNothing);
   });
 }
