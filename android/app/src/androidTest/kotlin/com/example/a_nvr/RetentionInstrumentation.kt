@@ -159,6 +159,22 @@ class RetentionInstrumentation : Instrumentation() {
                 check(SnapshotViewActivity.verifiedImageRendered.get())
                 result.putString("imageStage", "VIEWER_RENDERED")
             } finally { runOnMainSync { viewer.finish() } }
+            SnapshotExportActivity.verifiedPickerRequested.set(false)
+            val exporter = startActivitySync(Intent(targetContext,
+                SnapshotExportActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(SnapshotExportActivity.CAMERA_ID, cameraId)
+                .putExtra(SnapshotExportActivity.IMAGE_ID, imageId))
+            try {
+                for (attempt in 0 until 100) {
+                    if (SnapshotExportActivity.verifiedPickerRequested.get()) break
+                    Thread.sleep(100)
+                }
+                check(SnapshotExportActivity.verifiedPickerRequested.get())
+                result.putString("imageExport", "PICKER_OPENED")
+            } finally {
+                runOnMainSync { exporter.finish() }
+            }
         } finally { runOnMainSync { home.finish() } }
     }
 

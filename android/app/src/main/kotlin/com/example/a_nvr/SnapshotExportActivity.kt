@@ -19,6 +19,7 @@ internal class SnapshotExportActivity : Activity() {
         const val CAMERA_ID = "cameraId"
         const val IMAGE_ID = "imageId"
         private const val CREATE_DOCUMENT = 232
+        val verifiedPickerRequested = AtomicBoolean(false)
     }
 
     private data class Source(val file: File, val bytes: Long, val capturedUtc: Long)
@@ -30,6 +31,7 @@ internal class SnapshotExportActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        verifiedPickerRequested.set(false)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE)
         val layout = LinearLayout(this).apply {
@@ -95,6 +97,7 @@ internal class SnapshotExportActivity : Activity() {
         try {
             status.text = "Choose where to save this image"
             startActivityForResult(request, CREATE_DOCUMENT)
+            verifiedPickerRequested.set(true)
         } catch (_: Exception) {
             status.text = "No document picker is available"
             releaseLease()
