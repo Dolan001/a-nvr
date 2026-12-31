@@ -993,7 +993,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(listed, {'cameraId': cameraId, 'limit': 50});
     expect(find.text('1280 × 720'), findsOneWidget);
-    await tester.tap(find.byType(ListTile));
+    final thumbnail = tester.widget<AndroidView>(
+      find.byKey(const ValueKey('thumbnail-$imageId')),
+    );
+    expect(thumbnail.creationParams,
+        {'cameraId': cameraId, 'imageId': imageId});
+    await tester.tap(find.byKey(const ValueKey('thumbnail-$imageId')));
     await tester.pumpAndSettle();
     expect(opened, {'cameraId': cameraId, 'imageId': imageId});
   });

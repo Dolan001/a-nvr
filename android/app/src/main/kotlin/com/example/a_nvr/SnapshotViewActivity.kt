@@ -6,9 +6,9 @@ import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** One private, camera-owned READY JPEG; no media path crosses Flutter. */
@@ -29,8 +29,11 @@ internal class SnapshotViewActivity : Activity() {
         verifiedImageRendered.set(false)
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val status = TextView(this).apply { text = "Loading private image…" }
-        val image = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        val image = ZoomableSnapshotImageView(this)
         layout.addView(status)
+        layout.addView(TextView(this).apply {
+            text = "Pinch or double-tap to zoom; drag to pan"
+        })
         layout.addView(image, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         layout.addView(Button(this).apply { text = "Close image"; setOnClickListener { finish() } })
@@ -55,10 +58,11 @@ internal class SnapshotViewActivity : Activity() {
                     if (file == null || !file.isFile) null else {
                         MediaLeaseRegistry.acquire(imageId)
                         leasedId = imageId
-                        BitmapFactory.decodeFile(file.absolutePath)
+                        decodeBounded(file)
                     }
                 }
-            } catch (_: Exception) { null }
+            } catch (_: OutOfMemoryError) { null }
+              catch (_: Exception) { null }
             runOnUiThread {
                 if (isFinishing || isDestroyed) {
                     loaded?.recycle()
@@ -81,6 +85,19 @@ internal class SnapshotViewActivity : Activity() {
         bitmap = null
         releaseLease()
         super.onDestroy()
+    }
+
+    private fun decodeBounded(file: File): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > 4096 ||
+            bounds.outHeight / sample > 4096) sample *= 2
+        return BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        })
     }
 
     private fun releaseLease() {

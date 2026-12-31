@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 
 /// Camera-scoped, lazy list of native-verified private JPEG images.
@@ -263,7 +264,12 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
         Expanded(
           child: _rows.isEmpty && !_loading
               ? const Center(child: Text('No verified images for this camera.'))
-              : ListView.builder(
+              : GridView.builder(
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 240,
+                    childAspectRatio: 0.75,
+                  ),
                   itemCount: _rows.length + 1,
                   itemBuilder: (context, index) {
                     if (index == _rows.length) {
@@ -278,20 +284,44 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
                     final time = DateTime.fromMillisecondsSinceEpoch(
                       row.utc,
                     ).toLocal();
-                    return ListTile(
+                    return Card(
                       key: ValueKey(row.id),
-                      leading: const Icon(Icons.image_outlined),
-                      title: Text(
-                        '${time.year}-${time.month.toString().padLeft(2, '0')}-'
-                        '${time.day.toString().padLeft(2, '0')} '
-                        '${time.hour.toString().padLeft(2, '0')}:'
-                        '${time.minute.toString().padLeft(2, '0')}',
-                      ),
-                      subtitle: Text(
-                        '${row.width} × ${row.height}'
-                        '${row.pinned ? ' · Pinned' : ''}',
-                      ),
-                      trailing: PopupMenuButton<String>(
+                      child: Column(children: [
+                        Expanded(child: Stack(children: [
+                          Positioned.fill(child: AndroidView(
+                            key: ValueKey('thumbnail-${row.id}'),
+                            viewType: 'a_nvr/image_thumbnail',
+                            creationParams: {
+                              'cameraId': widget.cameraId,
+                              'imageId': row.id,
+                            },
+                            creationParamsCodec: const StandardMessageCodec(),
+                          )),
+                          Positioned.fill(child: Semantics(
+                            label: 'Open camera image',
+                            button: true,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => _open(row.id),
+                            ),
+                          )),
+                        ])),
+                        Text(
+                          '${time.year}-${time.month.toString().padLeft(2, '0')}-'
+                          '${time.day.toString().padLeft(2, '0')} '
+                          '${time.hour.toString().padLeft(2, '0')}:'
+                          '${time.minute.toString().padLeft(2, '0')}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Row(children: [
+                          Expanded(child: Text(
+                            '${row.width} × ${row.height}'
+                            '${row.pinned ? ' · Pinned' : ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          )),
+                          PopupMenuButton<String>(
                         tooltip: 'Image actions',
                         onSelected: (action) {
                           if (action == 'pin') _setPinned(row);
@@ -315,8 +345,9 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
                               child: Text('Delete image'),
                             ),
                         ],
-                      ),
-                      onTap: () => _open(row.id),
+                          ),
+                        ]),
+                      ]),
                     );
                   },
                 ),

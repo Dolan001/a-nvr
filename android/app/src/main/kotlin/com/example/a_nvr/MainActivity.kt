@@ -48,6 +48,8 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.platformViewsController.registry.registerViewFactory(
             "a_nvr/live_tile", HomeLiveTileFactory())
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "a_nvr/image_thumbnail", SnapshotThumbnailFactory())
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "a_nvr/phase0")
         stateChannel = channel
         channel.setMethodCallHandler { call, result ->

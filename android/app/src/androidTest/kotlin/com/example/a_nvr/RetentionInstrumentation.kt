@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.view.ViewGroup
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Button
@@ -33,6 +35,8 @@ class RetentionInstrumentation : Instrumentation() {
     private var verifyVideoOnlyImou = false
     private var verifyHomeGridImou = false
     private var verifyHomeGridRecorderImou = false
+    private var verifyExistingImouThumbnail = false
+    private var verifyImouThumbnailGallery = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
@@ -50,6 +54,10 @@ class RetentionInstrumentation : Instrumentation() {
         verifyHomeGridImou = arguments?.getString("verifyHomeGridImou") == "true"
         verifyHomeGridRecorderImou =
             arguments?.getString("verifyHomeGridRecorderImou") == "true"
+        verifyExistingImouThumbnail =
+            arguments?.getString("verifyExistingImouThumbnail") == "true"
+        verifyImouThumbnailGallery =
+            arguments?.getString("verifyImouThumbnailGallery") == "true"
         start()
     }
 
@@ -163,9 +171,28 @@ class RetentionInstrumentation : Instrumentation() {
         } else true
         if (verifyHomeGridRecorderImou) result.putString("homeGridRecorder",
             if (gridRecorderPassed) "PASS" else "FAIL")
+        val thumbnailPassed = if (verifyExistingImouThumbnail) try {
+            checkExistingImouThumbnail()
+            true
+        } catch (failure: Throwable) {
+            result.putString("thumbnailFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyExistingImouThumbnail) result.putString("thumbnail",
+            if (thumbnailPassed) "PASS" else "FAIL")
+        val galleryPassed = if (verifyImouThumbnailGallery) try {
+            checkImouThumbnailGallery()
+            true
+        } catch (failure: Throwable) {
+            result.putString("galleryFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyImouThumbnailGallery) result.putString("gallery",
+            if (galleryPassed) "PASS" else "FAIL")
         finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed &&
                 imagePassed && activeImagePassed && stoppedImagePassed && intervalPassed &&
-                imageOnlyPassed && videoOnlyPassed && gridPassed && gridRecorderPassed)
+                imageOnlyPassed && videoOnlyPassed && gridPassed && gridRecorderPassed &&
+                thumbnailPassed && galleryPassed)
             Activity.RESULT_OK else
             Activity.RESULT_CANCELED, result)
     }
@@ -238,6 +265,18 @@ class RetentionInstrumentation : Instrumentation() {
                 }
                 check(SnapshotViewActivity.verifiedImageRendered.get())
                 result.putString("imageStage", "VIEWER_RENDERED")
+                runOnMainSync {
+                    val zoom = findZoomView(viewer.window.decorView)
+                        ?: error("ZOOM_VIEW_MISSING")
+                    check(zoom.width > 0 && zoom.height > 0)
+                    zoom.zoomBy(2f, zoom.width / 2f, zoom.height / 2f)
+                    check(zoom.scaleX == 2f && zoom.scaleY == 2f)
+                    zoom.panBy(10_000f, 0f)
+                    check(zoom.translationX <= zoom.width / 2f)
+                    zoom.resetZoom()
+                    check(zoom.scaleX == 1f && zoom.translationX == 0f)
+                }
+                result.putString("imageZoom", "PASS")
             } finally { runOnMainSync { viewer.finish() } }
             SnapshotExportActivity.verifiedPickerRequested.set(false)
             val exporter = startActivitySync(Intent(targetContext,
@@ -633,6 +672,88 @@ class RetentionInstrumentation : Instrumentation() {
         }
     }
 
+    private fun checkExistingImouThumbnail() {
+        val database = ANvrDatabase.get(targetContext)
+        val cameraId = database.cameras().list()
+            .single { it.name == "Imou Ranger 2" }.id
+        val imageId = database.snapshots().readyPage(cameraId, null, null, 1)
+            .single().id
+        SnapshotThumbnailView.lastRenderedImageId = null
+        var thumbnail: SnapshotThumbnailView? = null
+        runOnMainSync {
+            thumbnail = SnapshotThumbnailView(targetContext, cameraId, imageId)
+        }
+        try {
+            for (attempt in 0 until 100) {
+                if (SnapshotThumbnailView.lastRenderedImageId == imageId) break
+                Thread.sleep(100)
+            }
+            check(SnapshotThumbnailView.lastRenderedImageId == imageId)
+            check(!MediaLeaseRegistry.leased(imageId))
+        } finally {
+            runOnMainSync { thumbnail?.dispose() }
+        }
+    }
+
+    private fun findAccessible(node: AccessibilityNodeInfo?, label: String):
+        AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (node.contentDescription?.toString()?.contains(label) == true) return node
+        for (index in 0 until node.childCount) {
+            findAccessible(node.getChild(index), label)?.let { return it }
+        }
+        return null
+    }
+
+    private fun findZoomView(view: View): ZoomableSnapshotImageView? {
+        if (view is ZoomableSnapshotImageView) return view
+        if (view is ViewGroup) for (index in 0 until view.childCount) {
+            findZoomView(view.getChildAt(index))?.let { return it }
+        }
+        return null
+    }
+
+    private fun clickAccessible(label: String) {
+        for (attempt in 0 until 100) {
+            val node = findAccessible(uiAutomation.rootInActiveWindow, label)
+            if (node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+            Thread.sleep(100)
+        }
+        error("ACCESSIBILITY_ACTION_UNAVAILABLE")
+    }
+
+    private fun checkImouThumbnailGallery() {
+        val database = ANvrDatabase.get(targetContext)
+        val cameraId = database.cameras().list()
+            .single { it.name == "Imou Ranger 2" }.id
+        check(database.snapshots().readyCount(cameraId) > 0)
+        SnapshotThumbnailView.lastRenderedImageId = null
+        val home = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            clickAccessible("Images\nTab 3 of 4")
+            clickAccessible("Imou Ranger 2\nRecorder:")
+            for (attempt in 0 until 150) {
+                if (SnapshotThumbnailView.lastRenderedImageId != null) break
+                Thread.sleep(100)
+            }
+            val imageId = SnapshotThumbnailView.lastRenderedImageId
+            check(imageId != null)
+            check(database.snapshots().find(cameraId, imageId)?.state in
+                setOf("READY", "RECOVERED"))
+            SnapshotViewActivity.verifiedImageRendered.set(false)
+            clickAccessible("Open camera image")
+            for (attempt in 0 until 100) {
+                if (SnapshotViewActivity.verifiedImageRendered.get()) break
+                Thread.sleep(100)
+            }
+            check(SnapshotViewActivity.verifiedImageRendered.get())
+        } finally {
+            uiAutomation.executeShellCommand("input keyevent 4").close()
+            runOnMainSync { home.finish() }
+        }
+    }
+
     private fun checkOfflineImouPlayback() {
         val connectivity = targetContext.getSystemService(ConnectivityManager::class.java)
         check(connectivity.allNetworks.none { network ->
@@ -902,6 +1023,11 @@ class RetentionInstrumentation : Instrumentation() {
                 state = "WRITING_UNVERIFIED")))
             check(CaptureModePolicy.interruptedVideoOutput(imageIntent.copy(
                 state = "RECONNECT_WAIT", lastDurableEndUtc = 2)))
+            check(SnapshotZoomPolicy.scale(1f, 2f) == 2f)
+            check(SnapshotZoomPolicy.scale(2f, 3f) == 4f)
+            check(SnapshotZoomPolicy.scale(2f, 0.1f) == 1f)
+            check(SnapshotZoomPolicy.scale(2f, Float.NaN) == 2f)
+            check(SnapshotZoomPolicy.translation(500f, 200, 2f) == 100f)
             val oldest = addSyntheticSegment(root, dao, cameraId, 1, false)
             val pinned = addSyntheticSegment(root, dao, cameraId, 2, true)
             val leased = addSyntheticSegment(root, dao, cameraId, 3, false)
