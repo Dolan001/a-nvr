@@ -2284,12 +2284,21 @@ void main() {
       }
       if (call.method == 'deleteArchivedCameraEligibleMedia') {
         cleanup = call.arguments as Map;
+        return {'operationId': '123e4567-e89b-12d3-a456-426614174001'};
+      }
+      if (call.method == 'getArchivedMediaCleanupStatus') {
+        expect(call.arguments, {
+          'cameraId': cameraId,
+          'operationId': '123e4567-e89b-12d3-a456-426614174001',
+        });
         return {
+          'state': 'BLOCKED',
           'deletedVideo': 1,
           'deletedImages': 1,
           'remainingVideo': 2,
           'remainingImages': 0,
-          'eligibleCleared': false,
+          'remainingFiles': 3,
+          'unknownFiles': 1,
         };
       }
       return null;

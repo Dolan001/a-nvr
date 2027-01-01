@@ -34,6 +34,15 @@ class MainActivity : FlutterActivity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
         PhaseZeroRecordingService.initializeState(this)
+        if (archivedMediaCleanupPending.compareAndSet(false, true)) {
+            Thread({
+                try {
+                    ArchivedMediaOperation.resumeInterrupted(
+                        ANvrDatabase.get(applicationContext), filesDir)
+                } catch (_: Exception) { }
+                finally { archivedMediaCleanupPending.set(false) }
+            }, "a-nvr-cleanup-resume").start()
+        }
     }
 
     override fun onResume() {
@@ -62,10 +71,36 @@ class MainActivity : FlutterActivity() {
                     "NOT_REQUIRED" else if (checkSelfPermission(
                         Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
                     "GRANTED" else "DENIED",
-                "supportedMethods" to listOf("getCapabilities", "listCameras"),
+                "supportedMethods" to listOf("getCapabilities", "listCameras",
+                    "getRecorderState"),
                 "videoContainers" to listOf("mkv"),
                 "imageFormats" to listOf("jpeg"))
-            if (call.method == "listCameras") {
+            if (call.method == "getRecorderState") {
+                val envelope = call.arguments as? Map<*, *>
+                val args = envelope?.get("args") as? Map<*, *>
+                val cameraId = args?.get("cameraId") as? String ?: ""
+                if (!CameraSecretEnvelope.isValidCameraId(cameraId)) {
+                    val response = BridgeV1Envelope.handle(call.method,
+                        call.arguments, capabilities)
+                    if (response == null) result.error("INVALID_INPUT",
+                        "Use a canonical v1 request envelope.", null)
+                    else result.success(response)
+                    return@setMethodCallHandler
+                }
+                Thread({
+                    val state = try {
+                        RecorderStateSnapshot.read(ANvrDatabase.get(applicationContext),
+                            cameraId)
+                    } catch (_: Exception) { null }
+                    val response = BridgeV1Envelope.handle(call.method, call.arguments,
+                        capabilities, null, state)
+                    runOnUiThread {
+                        if (response == null) result.error("INVALID_INPUT",
+                            "Use a canonical v1 request envelope.", null)
+                        else result.success(response)
+                    }
+                }, "a-nvr-v1-recorder-state").start()
+            } else if (call.method == "listCameras") {
                 Thread({
                     val response = try {
                         val rows = ANvrDatabase.get(applicationContext).cameras().list().map {
@@ -311,22 +346,62 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
                         Thread({
-                            val cleanup = try {
-                                ArchivedMediaCleanup.run(ANvrDatabase.get(applicationContext),
-                                    filesDir, cameraId)
+                            val database = try { ANvrDatabase.get(applicationContext) }
+                                catch (_: Exception) { null }
+                            val operationId = try {
+                                database?.let { ArchivedMediaOperation.begin(it, cameraId) }
                             } catch (_: Exception) { null }
-                            runOnUiThread {
+                            if (operationId == null || database == null) {
+                                runOnUiThread {
+                                    archivedMediaCleanupPending.set(false)
+                                    result.error("DELETE_BLOCKED",
+                                        "Archived media cleanup could not start.", null)
+                                }
+                                return@Thread
+                            }
+                            runOnUiThread { result.success(mapOf("operationId" to operationId)) }
+                            try {
+                                ArchivedMediaOperation.run(database, filesDir, cameraId,
+                                    operationId)
+                            } catch (_: Exception) {
+                                try { ArchivedMediaOperation.recordFailure(database,
+                                    cameraId, operationId) } catch (_: Exception) { }
+                            }
+                            finally {
                                 archivedMediaCleanupPending.set(false)
-                                if (cleanup == null) result.error("DELETE_BLOCKED",
-                                    "Archived media cleanup could not finish.", null)
-                                else result.success(mapOf(
-                                    "deletedVideo" to cleanup.deletedVideo,
-                                    "deletedImages" to cleanup.deletedImages,
-                                    "remainingVideo" to cleanup.remainingVideo,
-                                    "remainingImages" to cleanup.remainingImages,
-                                    "eligibleCleared" to cleanup.eligibleCleared))
                             }
                         }, "a-nvr-archived-media-cleanup").start()
+                    }
+                    "getArchivedMediaCleanupStatus" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val operationId = args?.get("operationId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            !CameraSecretEnvelope.isValidCameraId(operationId)) {
+                            result.error("INVALID_INPUT", "Select one cleanup operation.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val row = try {
+                                ANvrDatabase.get(applicationContext).mediaCleanup()
+                                    .find(cameraId, operationId)
+                            } catch (_: Exception) { null }
+                            runOnUiThread {
+                                if (row == null) result.error("NOT_FOUND",
+                                    "Cleanup operation is unavailable.", null)
+                                else result.success(mapOf(
+                                    "operationId" to row.id,
+                                    "state" to row.state,
+                                    "deletedVideo" to row.deletedVideo,
+                                    "deletedImages" to row.deletedImages,
+                                    "remainingVideo" to row.remainingVideo,
+                                    "remainingImages" to row.remainingImages,
+                                    "remainingFiles" to row.remainingFiles,
+                                    "unknownFiles" to row.unknownFiles,
+                                    "inventoryTruncated" to row.inventoryTruncated,
+                                    "lastErrorCode" to row.lastErrorCode))
+                            }
+                        }, "a-nvr-cleanup-status").start()
                     }
                     "updateSavedCamera" -> {
                         val args = call.arguments as? Map<*, *>
@@ -990,7 +1065,16 @@ class MainActivity : FlutterActivity() {
                                         "IMAGE_ONLY", "STOPPING"))
                                     "INTERRUPTED" else saved?.state ?: "IDLE"
                                 val latestSessionId = dao.latestSession(cameraId)?.id
+                                val progress = ContinuousRecordingService
+                                    .measuredProgress(cameraId)
                                 mapOf("state" to state, "active" to running,
+                                    "desired" to (saved?.desired ?: false),
+                                    "lastPacketUtc" to progress?.getOrNull(0)
+                                        ?.takeIf { it > 0L },
+                                    "lastWriteUtc" to progress?.getOrNull(1)
+                                        ?.takeIf { it > 0L },
+                                    "lastDurableEndUtc" to saved?.lastDurableEndUtc,
+                                    "lastErrorCode" to saved?.lastErrorCode,
                                     "concurrentPreviewVerified" to concurrentPreviewVerified,
                                     "skippedImageIntervals" to if (running)
                                         ContinuousRecordingService.skippedImageIntervals.get()

@@ -27,6 +27,8 @@ struct ContinuousHandle {
     int video_index = -1;
     int64_t pending_receive_utc_ms = 0;
     int64_t evidence[6] = {};
+    std::atomic<int64_t> last_video_packet_utc_ms{0};
+    std::atomic<int64_t> last_mux_write_utc_ms{0};
     std::mutex snapshot_mutex;
     ActiveSnapshot *snapshot = nullptr;
 };
@@ -147,6 +149,7 @@ static int write_segment(ContinuousHandle *handle, const char *path,
             av_packet_unref(packet);
             continue;
         }
+        handle->last_video_packet_utc_ms.store(received_utc_ms);
         const bool keyframe = (packet->flags & AV_PKT_FLAG_KEY) != 0;
         if (packets_written == 0 && !keyframe) {
             av_packet_unref(packet);
@@ -179,6 +182,7 @@ static int write_segment(ContinuousHandle *handle, const char *path,
             write_failed = true;
             break;
         }
+        handle->last_mux_write_utc_ms.store(av_gettime() / 1000);
         if (handle->evidence[0] == 0) handle->evidence[0] = received_utc_ms;
         handle->evidence[1] = received_utc_ms;
         if (pts != AV_NOPTS_VALUE) {
@@ -255,6 +259,7 @@ static int monitor_images(ContinuousHandle *handle, int seconds) {
         }
         if (packet->stream_index == handle->video_index) {
             const int64_t received_utc_ms = av_gettime() / 1000;
+            handle->last_video_packet_utc_ms.store(received_utc_ms);
             std::lock_guard<std::mutex> lock(handle->snapshot_mutex);
             active_snapshot_offer(handle->snapshot, packet, received_utc_ms);
         }
@@ -314,6 +319,20 @@ Java_com_example_a_1nvr_ContinuousNativeWriter_stats(JNIEnv *env, jobject,
     jlongArray values = env->NewLongArray(6);
     if (values) env->SetLongArrayRegion(values, 0, 6, handle->evidence);
     return values;
+}
+
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_com_example_a_1nvr_ContinuousNativeWriter_progress(JNIEnv *env, jobject,
+    jlong value) {
+    auto *handle = reinterpret_cast<ContinuousHandle *>(value);
+    if (!handle) return nullptr;
+    const jlong values[2] = {
+        handle->last_video_packet_utc_ms.load(),
+        handle->last_mux_write_utc_ms.load()
+    };
+    jlongArray output = env->NewLongArray(2);
+    if (output) env->SetLongArrayRegion(output, 0, 2, values);
+    return output;
 }
 
 extern "C" JNIEXPORT void JNICALL

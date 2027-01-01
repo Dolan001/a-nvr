@@ -35,6 +35,34 @@ public final class BridgeV1EnvelopeTest {
         expectCode("INTERNAL", BridgeV1Envelope.handle(
             "listCameras", request, capabilities, rows));
         camera.remove("password");
+        Map<String, Object> state = new HashMap<>();
+        state.put("cameraId", ID);
+        state.put("state", "STOPPED");
+        state.put("desired", false);
+        state.put("active", false);
+        state.put("mode", "CONTINUOUS");
+        state.put("lastPacketUtc", null);
+        state.put("lastWriteUtc", null);
+        state.put("lastDurableEndUtc", 123L);
+        state.put("lastErrorCode", null);
+        state.put("gap", null);
+        state.put("lanReachability", "UNKNOWN");
+        state.put("wanValidation", "UNKNOWN");
+        state.put("routeKind", "UNKNOWN");
+        request.put("args", Collections.singletonMap("cameraId", ID));
+        Map<String, Object> health = BridgeV1Envelope.handle(
+            "getRecorderState", request, capabilities, null, state);
+        if (health == null || !Boolean.TRUE.equals(health.get("ok")) ||
+                health.get("data") != state)
+            throw new AssertionError("Recorder state response failed");
+        state.put("password", "synthetic-secret");
+        expectCode("INTERNAL", BridgeV1Envelope.handle(
+            "getRecorderState", request, capabilities, null, state));
+        state.remove("password");
+        request.put("args", Collections.singletonMap("cameraId", "wrong"));
+        expectCode("INVALID_INPUT", BridgeV1Envelope.handle(
+            "getRecorderState", request, capabilities, null, state));
+        request.put("args", Collections.emptyMap());
 
         request.put("v", 2);
         expectCode("VERSION_UNSUPPORTED", BridgeV1Envelope.handle(

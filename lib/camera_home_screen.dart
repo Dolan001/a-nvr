@@ -267,21 +267,57 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
     );
     if (approved != true || !mounted) return;
     try {
-      final summary = await _channel
+      final started = await _channel
           .invokeMethod<Map<dynamic, dynamic>>(
             'deleteArchivedCameraEligibleMedia',
             {'cameraId': camera.cameraId, 'confirmed': true},
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 8));
+      final operationId = started?['operationId'];
+      if (operationId is! String) {
+        throw const FormatException('Cleanup operation is unavailable.');
+      }
+      Map<dynamic, dynamic>? summary;
+      for (var attempt = 0; attempt < 30 && mounted; attempt++) {
+        summary = await _channel
+            .invokeMethod<Map<dynamic, dynamic>>(
+              'getArchivedMediaCleanupStatus',
+              {'cameraId': camera.cameraId, 'operationId': operationId},
+            )
+            .timeout(const Duration(seconds: 8));
+        if (!{'PENDING', 'RUNNING'}.contains(summary?['state'])) break;
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
       if (!mounted) return;
+      if ({'PENDING', 'RUNNING'}.contains(summary?['state'])) {
+        setState(
+          () => _message =
+              '${camera.name}: cleanup is still running. Reopen this action to check progress.',
+        );
+        return;
+      }
       final video = summary?['deletedVideo'];
       final images = summary?['deletedImages'];
       final remainingVideo = summary?['remainingVideo'];
       final remainingImages = summary?['remainingImages'];
+      final remainingFiles = summary?['remainingFiles'];
+      final unknownFiles = summary?['unknownFiles'];
+      final state = summary?['state'];
+      if (video is! int ||
+          images is! int ||
+          remainingVideo is! int ||
+          remainingImages is! int ||
+          remainingFiles is! int ||
+          unknownFiles is! int ||
+          state is! String) {
+        throw const FormatException('Invalid cleanup status.');
+      }
       setState(
         () => _message =
             '${camera.name}: deleted $video recordings and $images images. '
-            '$remainingVideo video records and $remainingImages image records remain.',
+            '$remainingVideo video records and $remainingImages image records remain. '
+            '$remainingFiles private files remain, including $unknownFiles unknown files. '
+            'Cleanup state: $state.',
       );
       _reload();
     } catch (_) {

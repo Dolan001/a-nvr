@@ -112,6 +112,40 @@ void main() {
     await expectLater(BridgeV1Client().listCameras(), throwsFormatException);
   });
 
+  test('recorder state keeps measured and unknown health separate', () async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'getRecorderState');
+      final request = call.arguments as Map;
+      expect(request['args'], {'cameraId': cameraId});
+      return {
+        'v': 1,
+        'requestId': request['requestId'],
+        'ok': true,
+        'data': {
+          'cameraId': cameraId,
+          'state': 'RECORDING',
+          'desired': true,
+          'active': true,
+          'mode': 'CONTINUOUS',
+          'lastPacketUtc': 123,
+          'lastWriteUtc': 124,
+          'lastDurableEndUtc': null,
+          'lastErrorCode': null,
+          'gap': null,
+          'lanReachability': 'UNKNOWN',
+          'wanValidation': 'UNKNOWN',
+          'routeKind': 'WIFI',
+        },
+      };
+    });
+    final state = await BridgeV1Client().getRecorderState(cameraId);
+    expect(state.lastPacketUtc, 123);
+    expect(state.lastWriteUtc, 124);
+    expect(state.lastDurableEndUtc, isNull);
+    expect(state.lanReachability, 'UNKNOWN');
+  });
+
   test('fixed error code is preserved without native message', () async {
     messenger.setMockMethodCallHandler(
       channel,

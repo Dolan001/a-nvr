@@ -5,8 +5,12 @@ from pathlib import Path
 
 
 schema = json.loads(
+    Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/14.json").read_text()
+)
+prior_cleanup = json.loads(
     Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/13.json").read_text()
 )
+assert prior_cleanup["database"]["version"] == 13
 prior_archive = json.loads(
     Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/12.json").read_text()
 )
@@ -55,7 +59,7 @@ prior_boundary = json.loads(
     Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/4.json").read_text()
 )
 assert prior_boundary["database"]["version"] == 4
-assert schema["database"]["version"] == 13
+assert schema["database"]["version"] == 14
 entities = {item["tableName"]: item for item in schema["database"]["entities"]}
 camera = entities["camera"]
 columns = {field["columnName"] for field in camera["fields"]}
@@ -66,6 +70,11 @@ assert camera["primaryKey"]["columnNames"] == ["id"]
 assert {"id", "name", "host", "port", "path", "username", "credentialRef"} <= columns
 assert "password" not in {column.lower() for column in columns}
 assert "secret" not in {column.lower() for column in columns}
+cleanup_columns = {field["columnName"] for field in
+                   entities["media_cleanup_operation"]["fields"]}
+assert {"id", "cameraId", "state", "deletedVideo", "deletedImages",
+        "baselineDeletedVideo", "baselineDeletedImages", "remainingFiles",
+        "unknownFiles", "inventoryTruncated"} <= cleanup_columns
 assert {"recorder_intent", "recording_session", "recording_segment", "recording_gap"} <= set(entities)
 intent_columns = {field["columnName"] for field in entities["recorder_intent"]["fields"]}
 assert {"cameraId", "desired", "mode", "state", "activeSessionId", "lastDurableEndUtc"} <= intent_columns

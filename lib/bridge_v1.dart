@@ -66,6 +66,31 @@ class BridgeV1Client {
     );
   }
 
+  Future<BridgeRecorderState> getRecorderState(String cameraId) async {
+    final requestId = _requestId();
+    final response = await _channel
+        .invokeMapMethod<Object?, Object?>('getRecorderState', {
+          'v': 1,
+          'requestId': requestId,
+          'args': {'cameraId': cameraId},
+        })
+        .timeout(const Duration(seconds: 8));
+    if (response == null ||
+        response['v'] != 1 ||
+        response['requestId'] != requestId) {
+      throw const FormatException('Invalid bridge response.');
+    }
+    if (response['ok'] != true) {
+      final error = response['error'];
+      final code = error is Map ? error['code'] : null;
+      throw PlatformException(
+        code: code is String ? code : 'BRIDGE_ERROR',
+        message: 'Recorder state is unavailable.',
+      );
+    }
+    return BridgeRecorderState.fromMap(response['data']);
+  }
+
   static String _requestId() {
     final random = Random.secure();
     final bytes = List<int>.generate(16, (_) => random.nextInt(256));
@@ -78,6 +103,117 @@ class BridgeV1Client {
         '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
         '${hex.substring(20)}';
   }
+}
+
+class BridgeRecorderState {
+  const BridgeRecorderState({
+    required this.cameraId,
+    required this.state,
+    required this.desired,
+    required this.active,
+    required this.mode,
+    required this.lastPacketUtc,
+    required this.lastWriteUtc,
+    required this.lastDurableEndUtc,
+    required this.lastErrorCode,
+    required this.gap,
+    required this.lanReachability,
+    required this.wanValidation,
+    required this.routeKind,
+  });
+
+  final String cameraId;
+  final String state;
+  final bool desired;
+  final bool active;
+  final String mode;
+  final int? lastPacketUtc;
+  final int? lastWriteUtc;
+  final int? lastDurableEndUtc;
+  final String? lastErrorCode;
+  final Map<String, Object?>? gap;
+  final String lanReachability;
+  final String wanValidation;
+  final String routeKind;
+
+  static BridgeRecorderState fromMap(Object? value) {
+    if (value is! Map ||
+        value.keys.toSet().length != 13 ||
+        !value.keys.toSet().containsAll(const {
+          'cameraId',
+          'state',
+          'desired',
+          'active',
+          'mode',
+          'lastPacketUtc',
+          'lastWriteUtc',
+          'lastDurableEndUtc',
+          'lastErrorCode',
+          'gap',
+          'lanReachability',
+          'wanValidation',
+          'routeKind',
+        }) ||
+        value['cameraId'] is! String ||
+        value['state'] is! String ||
+        value['desired'] is! bool ||
+        value['active'] is! bool ||
+        value['mode'] is! String ||
+        !_nullableInt(value['lastPacketUtc']) ||
+        !_nullableInt(value['lastWriteUtc']) ||
+        !_nullableInt(value['lastDurableEndUtc']) ||
+        !_nullableString(value['lastErrorCode']) ||
+        !_validGap(value['gap']) ||
+        !const {
+          'UNKNOWN',
+          'REACHABLE',
+          'UNREACHABLE',
+        }.contains(value['lanReachability']) ||
+        !const {
+          'UNKNOWN',
+          'VALIDATED',
+          'NOT_VALIDATED',
+        }.contains(value['wanValidation']) ||
+        !const {
+          'WIFI',
+          'ETHERNET',
+          'VPN',
+          'NONE',
+          'UNKNOWN',
+        }.contains(value['routeKind'])) {
+      throw const FormatException('Invalid recorder state.');
+    }
+    return BridgeRecorderState(
+      cameraId: value['cameraId'] as String,
+      state: value['state'] as String,
+      desired: value['desired'] as bool,
+      active: value['active'] as bool,
+      mode: value['mode'] as String,
+      lastPacketUtc: value['lastPacketUtc'] as int?,
+      lastWriteUtc: value['lastWriteUtc'] as int?,
+      lastDurableEndUtc: value['lastDurableEndUtc'] as int?,
+      lastErrorCode: value['lastErrorCode'] as String?,
+      gap: value['gap'] == null
+          ? null
+          : Map<String, Object?>.unmodifiable(
+              (value['gap'] as Map).cast<String, Object?>(),
+            ),
+      lanReachability: value['lanReachability'] as String,
+      wanValidation: value['wanValidation'] as String,
+      routeKind: value['routeKind'] as String,
+    );
+  }
+
+  static bool _nullableInt(Object? value) => value == null || value is int;
+  static bool _nullableString(Object? value) =>
+      value == null || value is String;
+  static bool _validGap(Object? value) =>
+      value == null ||
+      value is Map &&
+          value.length == 3 &&
+          value['startUtc'] is int &&
+          _nullableInt(value['endUtc']) &&
+          value['reason'] is String;
 }
 
 class BridgeCamera {

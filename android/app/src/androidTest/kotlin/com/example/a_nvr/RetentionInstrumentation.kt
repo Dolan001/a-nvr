@@ -45,6 +45,7 @@ class RetentionInstrumentation : Instrumentation() {
     private var verifyImouThumbnailGallery = false
     private var verifyCameraArchiveSynthetic = false
     private var verifyArchivedMediaCleanupSynthetic = false
+    private var verifyImouEventCapability = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
@@ -75,6 +76,8 @@ class RetentionInstrumentation : Instrumentation() {
             arguments?.getString("verifyCameraArchiveSynthetic") == "true"
         verifyArchivedMediaCleanupSynthetic =
             arguments?.getString("verifyArchivedMediaCleanupSynthetic") == "true"
+        verifyImouEventCapability =
+            arguments?.getString("verifyImouEventCapability") == "true"
         start()
     }
 
@@ -232,6 +235,17 @@ class RetentionInstrumentation : Instrumentation() {
                 (view as? Map<*, *>)?.keys ==
                     setOf("cameraId", "name", "enabled", "archived")
             } == true)
+            val savedCamera = ANvrDatabase.get(targetContext).cameras().list()
+                .firstOrNull { it.name == "Imou Ranger 2" }
+            if (savedCamera != null) {
+                val state = RecorderStateSnapshot.read(ANvrDatabase.get(targetContext),
+                    savedCamera.id)
+                val scoped = BridgeV1Envelope.handle("getRecorderState",
+                    request + ("args" to mapOf("cameraId" to savedCamera.id)),
+                    emptyMap(), null, state)
+                check(scoped?.get("ok") == true)
+                check((scoped["data"] as? Map<*, *>)?.get("cameraId") == savedCamera.id)
+            }
             true
         } catch (_: Throwable) { false } else true
         if (verifyBridgeV1) result.putString("bridgeV1",
@@ -290,6 +304,16 @@ class RetentionInstrumentation : Instrumentation() {
         } else true
         if (verifyArchivedMediaCleanupSynthetic) result.putString("archiveCleanup",
             if (cleanupPassed) "PASS" else "FAIL")
+        if (verifyImouEventCapability) {
+            val codes = try {
+                val camera = ANvrDatabase.get(targetContext).cameras().list()
+                    .single { it.name == "Imou Ranger 2" }
+                Pair(OnvifEventServiceProbe.checkStandardPath(targetContext,
+                    camera.host), OnvifEventServiceProbe.check(targetContext, camera.host))
+            } catch (_: Exception) { Pair("PROBE_FAILED", "PROBE_FAILED") }
+            result.putString("imouStandardOnvif", codes.first)
+            result.putString("imouEventAdvertisement", codes.second)
+        }
         finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed &&
                 seekPassed &&
                 imagePassed && activeImagePassed && stoppedImagePassed && intervalPassed &&
@@ -667,11 +691,22 @@ class RetentionInstrumentation : Instrumentation() {
                 ContinuousRecordingService::class.java)
                 .setAction(ContinuousRecordingService.START)
                 .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId))
+            var packetMeasured = false
+            var writeMeasured = false
             for (attempt in 0 until 900) {
+                val progress = ContinuousRecordingService.measuredProgress(cameraId)
+                val now = System.currentTimeMillis()
+                if (progress != null && progress.size == 2) {
+                    if (progress[0] in 1..now) packetMeasured = true
+                    if (progress[1] in 1..now) writeMeasured = true
+                }
                 if (recorder.readyCount(cameraId) > beforeVideo) break
                 Thread.sleep(100)
             }
             check(recorder.readyCount(cameraId) > beforeVideo)
+            check(packetMeasured && writeMeasured)
+            result.putString("recorderPacketTimeMeasured", "true")
+            result.putString("recorderMuxWriteTimeMeasured", "true")
             check(images.readyCount(cameraId) == beforeImages)
             result.putString("videoOnlyImagesUnchanged", "true")
         } finally {
@@ -1329,6 +1364,46 @@ class RetentionInstrumentation : Instrumentation() {
             check(database.recorder().segment(cameraId, interrupted.id)?.state == "DELETED")
             check(!File(root, interrupted.relativePath).exists() &&
                 File(root, pinned.relativePath).isFile && unknown.isFile)
+            val operationId = ArchivedMediaOperation.begin(database, cameraId)!!
+            val blocked = ArchivedMediaOperation.run(database, root, cameraId,
+                operationId)!!
+            check(blocked.state == "BLOCKED" && blocked.remainingVideo == 1 &&
+                blocked.unknownFiles == 1 && blocked.remainingFiles == 2)
+            check(ArchivedMediaOperation.begin(database, cameraId) == operationId)
+            check(database.mediaCleanup().update(cameraId, operationId, "RUNNING",
+                System.currentTimeMillis(), blocked.deletedVideo, blocked.deletedImages,
+                blocked.remainingVideo, blocked.remainingImages, blocked.remainingFiles,
+                blocked.unknownFiles, blocked.inventoryTruncated, null) == 1)
+            ArchivedMediaOperation.resumeInterrupted(database, root)
+            check(database.mediaCleanup().find(cameraId, operationId)?.state == "BLOCKED")
+            ArchivedMediaOperation.recordFailure(database, cameraId, operationId)
+            check(database.mediaCleanup().find(cameraId, operationId)
+                ?.lastErrorCode == "CLEANUP_FAILED")
+            val durableName = "archive-op-selftest-${UUID.randomUUID()}.db"
+            val durableId = UUID.randomUUID().toString()
+            try {
+                val firstDb = Room.databaseBuilder(targetContext,
+                    ANvrDatabase::class.java, durableName).build()
+                val durableOperation: String
+                try {
+                    firstDb.cameras().insert(CameraEntity(durableId, "Durable fixture",
+                        "", 0, "", "", null, "MAIN", false, 1, 1, false,
+                        1_800_000_000_000))
+                    durableOperation = ArchivedMediaOperation.begin(firstDb, durableId)!!
+                    val pending = firstDb.mediaCleanup().find(durableId,
+                        durableOperation)!!
+                    check(firstDb.mediaCleanup().update(durableId, durableOperation,
+                        "RUNNING", System.currentTimeMillis(), pending.deletedVideo,
+                        pending.deletedImages, 0, 0, 0, 0, false, null) == 1)
+                } finally { firstDb.close() }
+                val reopened = Room.databaseBuilder(targetContext,
+                    ANvrDatabase::class.java, durableName).build()
+                try {
+                    ArchivedMediaOperation.resumeInterrupted(reopened, root)
+                    check(reopened.mediaCleanup().find(durableId,
+                        durableOperation)?.state == "COMPLETED")
+                } finally { reopened.close() }
+            } finally { targetContext.deleteDatabase(durableName) }
         } finally {
             leasedId?.let { MediaLeaseRegistry.release(it) }
             database.close()

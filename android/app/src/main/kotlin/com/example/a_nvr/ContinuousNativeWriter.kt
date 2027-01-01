@@ -19,6 +19,8 @@ internal object ContinuousNativeWriter {
     external fun monitorImages(handle: Long, seconds: Int): Int
     /** Receipt first/last UTC ms, source PTS span us, packets, source DTS first/last us. */
     external fun stats(handle: Long): LongArray?
+    /** Last received video packet and successful mux acceptance UTC ms; zero means unknown. */
+    external fun progress(handle: Long): LongArray?
     /** Returns 0 when one bounded still-image request joins this RTSP session. */
     external fun requestSnapshot(handle: Long, partPath: String): Int
     /** 0=pending, 1=JPEG written, negative=failure; width/height/receipt UTC/bytes. */

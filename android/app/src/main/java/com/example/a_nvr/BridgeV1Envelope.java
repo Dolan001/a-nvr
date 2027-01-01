@@ -4,6 +4,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.List;
+import java.util.Arrays;
+import java.util.HashSet;
 
 /** Small, secret-free v1 envelope adapter; malformed outer requests are rejected. */
 public final class BridgeV1Envelope {
@@ -16,6 +18,12 @@ public final class BridgeV1Envelope {
 
     public static Map<String, Object> handle(String method, Object payload,
             Map<String, Object> capabilities, List<Map<String, Object>> cameraViews) {
+        return handle(method, payload, capabilities, cameraViews, null);
+    }
+
+    public static Map<String, Object> handle(String method, Object payload,
+            Map<String, Object> capabilities, List<Map<String, Object>> cameraViews,
+            Map<String, Object> recorderState) {
         if (!(payload instanceof Map)) return null;
         Map<?, ?> request = (Map<?, ?>) payload;
         if (request.size() != 3 || !request.containsKey("v") ||
@@ -33,9 +41,42 @@ public final class BridgeV1Envelope {
             return failure(requestId, "VERSION_UNSUPPORTED",
                     "This bridge version is unsupported.", false);
         }
-        if (!"getCapabilities".equals(method) && !"listCameras".equals(method)) {
+        if (!"getCapabilities".equals(method) && !"listCameras".equals(method) &&
+                !"getRecorderState".equals(method)) {
             return failure(requestId, "FEATURE_DEFERRED",
                     "This v1 method is not available in this build.", false);
+        }
+        if ("getRecorderState".equals(method)) {
+            if (args.size() != 1 || !(args.get("cameraId") instanceof String) ||
+                    !canonicalUuid((String) args.get("cameraId"))) {
+                return failure(requestId, "INVALID_INPUT",
+                        "Select one camera.", false);
+            }
+            if (recorderState == null) return failure(requestId, "NOT_FOUND",
+                    "Recorder state is unavailable.", false);
+            if (!recorderState.keySet().equals(new HashSet<>(Arrays.asList(
+                    "cameraId", "state", "desired", "active", "mode",
+                    "lastPacketUtc", "lastWriteUtc", "lastDurableEndUtc",
+                    "lastErrorCode", "gap", "lanReachability", "wanValidation",
+                    "routeKind"))) ||
+                    !args.get("cameraId").equals(recorderState.get("cameraId")) ||
+                    !(recorderState.get("state") instanceof String) ||
+                    !(recorderState.get("desired") instanceof Boolean) ||
+                    !(recorderState.get("active") instanceof Boolean) ||
+                    !(recorderState.get("mode") instanceof String) ||
+                    !nullableLong(recorderState.get("lastPacketUtc")) ||
+                    !nullableLong(recorderState.get("lastWriteUtc")) ||
+                    !nullableLong(recorderState.get("lastDurableEndUtc")) ||
+                    !nullableString(recorderState.get("lastErrorCode")) ||
+                    !validGap(recorderState.get("gap")) ||
+                    !(recorderState.get("lanReachability") instanceof String) ||
+                    !(recorderState.get("wanValidation") instanceof String) ||
+                    !(recorderState.get("routeKind") instanceof String)) {
+                return failure(requestId, "INTERNAL", "Recorder state is invalid.", false);
+            }
+            Map<String, Object> response = base(requestId, true);
+            response.put("data", recorderState);
+            return response;
         }
         if (!args.isEmpty()) {
             return failure(requestId, "INVALID_INPUT",
@@ -65,6 +106,24 @@ public final class BridgeV1Envelope {
             response.put("data", data);
         } else response.put("data", capabilities);
         return response;
+    }
+
+    private static boolean nullableLong(Object value) {
+        return value == null || value instanceof Long || value instanceof Integer;
+    }
+
+    private static boolean nullableString(Object value) {
+        return value == null || value instanceof String;
+    }
+
+    private static boolean validGap(Object value) {
+        if (value == null) return true;
+        if (!(value instanceof Map)) return false;
+        Map<?, ?> gap = (Map<?, ?>) value;
+        return gap.size() == 3 && gap.containsKey("startUtc") &&
+            gap.containsKey("endUtc") && gap.containsKey("reason") &&
+            gap.get("startUtc") instanceof Long &&
+            nullableLong(gap.get("endUtc")) && gap.get("reason") instanceof String;
     }
 
     private static boolean canonicalUuid(String value) {

@@ -13,6 +13,10 @@ internal interface SnapshotDao {
     @Query("SELECT * FROM snapshot WHERE cameraId = :cameraId AND id = :id LIMIT 1")
     fun find(cameraId: String, id: String): SnapshotEntity?
 
+    @Query("SELECT COUNT(*) FROM snapshot WHERE cameraId = :cameraId " +
+        "AND relativePath = :path")
+    fun pathCount(cameraId: String, path: String): Int
+
     @Query("SELECT * FROM snapshot WHERE cameraId = :cameraId " +
         "AND state IN ('READY', 'RECOVERED') " +
         "AND (:beforeUtc IS NULL OR capturedUtc < :beforeUtc OR " +
@@ -55,6 +59,10 @@ internal interface SnapshotDao {
     @Query("SELECT COUNT(*) FROM snapshot WHERE cameraId = :cameraId " +
         "AND state != 'DELETED'")
     fun remainingRecordCount(cameraId: String): Int
+
+    @Query("SELECT COUNT(*) FROM snapshot WHERE cameraId = :cameraId " +
+        "AND state = 'DELETED'")
+    fun deletedCount(cameraId: String): Int
 
     @Query("SELECT * FROM snapshot WHERE cameraId = :cameraId " +
         "AND state IN ('READY', 'RECOVERED') AND pinned = 0 " +

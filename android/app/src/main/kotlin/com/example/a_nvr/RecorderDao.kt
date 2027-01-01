@@ -48,6 +48,10 @@ internal interface RecorderDao {
     @Query("SELECT * FROM recording_segment WHERE cameraId = :cameraId AND id = :segmentId LIMIT 1")
     fun segment(cameraId: String, segmentId: String): RecordingSegmentEntity?
 
+    @Query("SELECT COUNT(*) FROM recording_segment WHERE cameraId = :cameraId " +
+        "AND relativePath = :path")
+    fun pathCount(cameraId: String, path: String): Int
+
     @Query("SELECT * FROM recording_segment WHERE cameraId = :cameraId " +
         "AND state IN ('READY', 'RECOVERED') " +
         "ORDER BY startUtc DESC, id DESC LIMIT 1")
@@ -137,6 +141,10 @@ internal interface RecorderDao {
     @Query("SELECT COUNT(*) FROM recording_segment WHERE cameraId = :cameraId " +
         "AND state != 'DELETED'")
     fun remainingRecordCount(cameraId: String): Int
+
+    @Query("SELECT COUNT(*) FROM recording_segment WHERE cameraId = :cameraId " +
+        "AND state = 'DELETED'")
+    fun deletedCount(cameraId: String): Int
 
     @Query("UPDATE recorder_intent SET state = :state, lastCheckpointUtc = :checkpointUtc, " +
         "lastDurableEndUtc = :durableEndUtc, lastErrorCode = :errorCode, updatedUtc = :now " +

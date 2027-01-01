@@ -42,6 +42,11 @@ internal class ContinuousRecordingService : Service() {
         private const val CHANNEL = "continuous_recording"
         private const val NOTIFICATION_ID = 1002
         val activeCameraId = AtomicReference<String?>(null)
+        private val activeService = AtomicReference<ContinuousRecordingService?>(null)
+        fun measuredProgress(cameraId: String): LongArray? {
+            if (activeCameraId.get() != cameraId) return null
+            return activeService.get()?.progressSnapshot()
+        }
         val activeSnapshotId = AtomicReference<String?>(null)
         val skippedImageIntervals = AtomicLong(0)
         val cameraSetupUpdatePending = AtomicBoolean(false)
@@ -53,6 +58,10 @@ internal class ContinuousRecordingService : Service() {
     @Volatile private var handle = 0L
     @Volatile private var worker: Thread? = null
     @Volatile private var intervalWorker: Thread? = null
+
+    private fun progressSnapshot(): LongArray? = synchronized(handleLock) {
+        if (handle == 0L) null else ContinuousNativeWriter.progress(handle)
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -92,9 +101,11 @@ internal class ContinuousRecordingService : Service() {
                 startForeground(NOTIFICATION_ID, notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
             } else startForeground(NOTIFICATION_ID, notification)
+            activeService.set(this)
             worker = Thread({ record(cameraId) }, "a-nvr-continuous-worker")
             worker?.start()
         } catch (_: Exception) {
+            activeService.compareAndSet(this, null)
             activeCameraId.compareAndSet(cameraId, null)
             HomeLiveTileRegistry.recorderFinished()
             stopSelf(startId)
@@ -105,6 +116,7 @@ internal class ContinuousRecordingService : Service() {
     private fun record(cameraId: String) {
         val database = try { ANvrDatabase.get(applicationContext) }
             catch (_: Exception) {
+                activeService.compareAndSet(this, null)
                 activeCameraId.compareAndSet(cameraId, null)
                 HomeLiveTileRegistry.recorderFinished()
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -318,6 +330,7 @@ internal class ContinuousRecordingService : Service() {
                             if (finalCode == "STOPPED") null else finalCode, now)
                 }
             } catch (_: Exception) { }
+            activeService.compareAndSet(this, null)
             activeCameraId.compareAndSet(cameraId, null)
             HomeLiveTileRegistry.recorderFinished()
             stopForeground(STOP_FOREGROUND_REMOVE)
