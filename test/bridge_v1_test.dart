@@ -60,6 +60,58 @@ void main() {
     );
   });
 
+  test('camera list keeps only typed, sanitized camera views', () async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'listCameras');
+      final request = call.arguments as Map;
+      expect(request['v'], 1);
+      expect(request['args'], isEmpty);
+      return {
+        'v': 1,
+        'requestId': request['requestId'],
+        'ok': true,
+        'data': {
+          'cameras': [
+            {
+              'cameraId': cameraId,
+              'name': 'Archived fixture',
+              'enabled': false,
+              'archived': true,
+            },
+          ],
+        },
+      };
+    });
+    final cameras = await BridgeV1Client().listCameras();
+    expect(cameras.single.cameraId, cameraId);
+    expect(cameras.single.archived, true);
+    expect(cameras.single.enabled, false);
+  });
+
+  test('camera list rejects unexpected credential fields', () async {
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => {
+        'v': 1,
+        'requestId': (call.arguments as Map)['requestId'],
+        'ok': true,
+        'data': {
+          'cameras': [
+            {
+              'cameraId': '123e4567-e89b-12d3-a456-426614174000',
+              'name': 'Fixture',
+              'enabled': true,
+              'archived': false,
+              'password': 'synthetic-secret',
+            },
+          ],
+        },
+      },
+    );
+    await expectLater(BridgeV1Client().listCameras(), throwsFormatException);
+  });
+
   test('fixed error code is preserved without native message', () async {
     messenger.setMockMethodCallHandler(
       channel,

@@ -3,6 +3,7 @@ package com.example.a_nvr;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.List;
 
 /** Small, secret-free v1 envelope adapter; malformed outer requests are rejected. */
 public final class BridgeV1Envelope {
@@ -10,6 +11,11 @@ public final class BridgeV1Envelope {
 
     public static Map<String, Object> handle(String method, Object payload,
             Map<String, Object> capabilities) {
+        return handle(method, payload, capabilities, null);
+    }
+
+    public static Map<String, Object> handle(String method, Object payload,
+            Map<String, Object> capabilities, List<Map<String, Object>> cameraViews) {
         if (!(payload instanceof Map)) return null;
         Map<?, ?> request = (Map<?, ?>) payload;
         if (request.size() != 3 || !request.containsKey("v") ||
@@ -27,16 +33,37 @@ public final class BridgeV1Envelope {
             return failure(requestId, "VERSION_UNSUPPORTED",
                     "This bridge version is unsupported.", false);
         }
-        if (!"getCapabilities".equals(method)) {
+        if (!"getCapabilities".equals(method) && !"listCameras".equals(method)) {
             return failure(requestId, "FEATURE_DEFERRED",
                     "This v1 method is not available in this build.", false);
         }
         if (!args.isEmpty()) {
             return failure(requestId, "INVALID_INPUT",
-                    "getCapabilities takes no arguments.", false);
+                    "This method takes no arguments.", false);
+        }
+        if ("listCameras".equals(method) && cameraViews == null) {
+            return failure(requestId, "FEATURE_DEFERRED",
+                    "Camera listing is unavailable.", false);
+        }
+        if ("listCameras".equals(method)) {
+            for (Map<String, Object> camera : cameraViews) {
+                if (camera == null || camera.size() != 4 ||
+                        !(camera.get("cameraId") instanceof String) ||
+                        !canonicalUuid((String) camera.get("cameraId")) ||
+                        !(camera.get("name") instanceof String) ||
+                        !(camera.get("enabled") instanceof Boolean) ||
+                        !(camera.get("archived") instanceof Boolean)) {
+                    return failure(requestId, "INTERNAL",
+                            "Camera view is unavailable.", false);
+                }
+            }
         }
         Map<String, Object> response = base(requestId, true);
-        response.put("data", capabilities);
+        if ("listCameras".equals(method)) {
+            Map<String, Object> data = new HashMap<>();
+            data.put("cameras", cameraViews);
+            response.put("data", data);
+        } else response.put("data", capabilities);
         return response;
     }
 

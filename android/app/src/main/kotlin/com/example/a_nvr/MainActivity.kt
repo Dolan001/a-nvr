@@ -61,13 +61,33 @@ class MainActivity : FlutterActivity() {
                     "NOT_REQUIRED" else if (checkSelfPermission(
                         Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
                     "GRANTED" else "DENIED",
-                "supportedMethods" to listOf("getCapabilities"),
+                "supportedMethods" to listOf("getCapabilities", "listCameras"),
                 "videoContainers" to listOf("mkv"),
                 "imageFormats" to listOf("jpeg"))
-            val response = BridgeV1Envelope.handle(call.method, call.arguments, capabilities)
-            if (response == null) result.error("INVALID_INPUT",
-                "Use a canonical request ID and v1 request envelope.", null)
-            else result.success(response)
+            if (call.method == "listCameras") {
+                Thread({
+                    val response = try {
+                        val rows = ANvrDatabase.get(applicationContext).cameras().list().map {
+                            mapOf<String, Any>("cameraId" to it.id, "name" to it.name,
+                                "enabled" to it.enabled,
+                                "archived" to (it.archivedUtc != null))
+                        }
+                        BridgeV1Envelope.handle(call.method, call.arguments,
+                            capabilities, rows)
+                    } catch (_: Exception) { null }
+                    runOnUiThread {
+                        if (response == null) result.error("INVALID_INPUT",
+                            "Camera list request is unavailable or malformed.", null)
+                        else result.success(response)
+                    }
+                }, "a-nvr-v1-camera-list").start()
+            } else {
+                val response = BridgeV1Envelope.handle(call.method, call.arguments,
+                    capabilities)
+                if (response == null) result.error("INVALID_INPUT",
+                    "Use a canonical request ID and v1 request envelope.", null)
+                else result.success(response)
+            }
         }
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "a_nvr/phase0")
         stateChannel = channel

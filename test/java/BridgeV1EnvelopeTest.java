@@ -2,6 +2,7 @@ import com.example.a_nvr.BridgeV1Envelope;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
 
 public final class BridgeV1EnvelopeTest {
     private static final String ID = "123e4567-e89b-12d3-a456-426614174000";
@@ -17,6 +18,23 @@ public final class BridgeV1EnvelopeTest {
                 !ID.equals(success.get("requestId")) ||
                 success.get("data") != capabilities || success.containsKey("error"))
             throw new AssertionError("Valid v1 response failed");
+        Map<String, Object> camera = new HashMap<>();
+        camera.put("cameraId", ID);
+        camera.put("name", "Fixture");
+        camera.put("enabled", false);
+        camera.put("archived", true);
+        List<Map<String, Object>> rows = Collections.singletonList(camera);
+        Map<String, Object> listed = BridgeV1Envelope.handle(
+            "listCameras", request, capabilities, rows);
+        if (listed == null || !Boolean.TRUE.equals(listed.get("ok")) ||
+                !rows.equals(((Map<?, ?>) listed.get("data")).get("cameras")))
+            throw new AssertionError("Camera list response failed");
+        expectCode("FEATURE_DEFERRED", BridgeV1Envelope.handle(
+            "listCameras", request, capabilities));
+        camera.put("password", "synthetic-secret");
+        expectCode("INTERNAL", BridgeV1Envelope.handle(
+            "listCameras", request, capabilities, rows));
+        camera.remove("password");
 
         request.put("v", 2);
         expectCode("VERSION_UNSUPPORTED", BridgeV1Envelope.handle(

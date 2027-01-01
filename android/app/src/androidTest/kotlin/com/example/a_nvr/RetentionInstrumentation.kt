@@ -217,6 +217,18 @@ class RetentionInstrumentation : Instrumentation() {
                 android.os.Build.VERSION.SDK_INT)
             check(BridgeV1Envelope.handle("getCapabilities",
                 request + ("v" to 2), emptyMap())?.get("ok") == false)
+            val rows = ANvrDatabase.get(targetContext).cameras().list().map {
+                mapOf<String, Any>("cameraId" to it.id, "name" to it.name,
+                    "enabled" to it.enabled, "archived" to (it.archivedUtc != null))
+            }
+            val listed = BridgeV1Envelope.handle("listCameras", request,
+                emptyMap(), rows)
+            val views = (listed?.get("data") as? Map<*, *>)?.get("cameras") as? List<*>
+            check(listed?.get("ok") == true && views?.size == rows.size)
+            check(views?.all { view ->
+                (view as? Map<*, *>)?.keys ==
+                    setOf("cameraId", "name", "enabled", "archived")
+            } == true)
             true
         } catch (_: Throwable) { false } else true
         if (verifyBridgeV1) result.putString("bridgeV1",
