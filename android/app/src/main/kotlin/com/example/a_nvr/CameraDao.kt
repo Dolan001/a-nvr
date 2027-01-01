@@ -38,15 +38,23 @@ internal interface CameraDao {
     fun list(): List<CameraEntity>
 
     @Query("UPDATE camera SET name = :name, enabled = :enabled, updatedUtc = :now " +
-        "WHERE id = :cameraId")
+        "WHERE id = :cameraId AND archivedUtc IS NULL")
     fun updateNameAndEnabled(cameraId: String, name: String, enabled: Boolean,
         now: Long): Int
 
     @Query("UPDATE camera SET host = :host, port = :port, path = :path, " +
         "username = :username, credentialRef = :credentialRef, updatedUtc = :now " +
-        "WHERE id = :cameraId")
+        "WHERE id = :cameraId AND archivedUtc IS NULL")
     fun updateConnection(cameraId: String, host: String, port: Int, path: String,
         username: String, credentialRef: String, now: Long): Int
+
+    @Query("UPDATE camera SET enabled = 0, archivedUtc = :now, updatedUtc = :now " +
+        "WHERE id = :cameraId AND archivedUtc IS NULL")
+    fun markArchived(cameraId: String, now: Long): Int
+
+    @Query("UPDATE camera SET host = '', port = 0, path = '', username = '', " +
+        "credentialRef = NULL WHERE id = :cameraId AND archivedUtc IS NOT NULL")
+    fun clearArchivedConnection(cameraId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     fun insert(camera: CameraEntity)

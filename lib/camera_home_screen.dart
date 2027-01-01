@@ -11,6 +11,8 @@ typedef CameraHomeEntry = ({
   String cameraId,
   String name,
   bool enabled,
+  bool archived,
+  bool archiveCleanupPending,
   String mode,
   bool videoEnabled,
   bool imageEnabled,
@@ -131,6 +133,8 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
               cameraId: row['cameraId'] as String,
               name: row['name'] as String,
               enabled: row['enabled'] is bool ? row['enabled'] as bool : true,
+              archived: row['archived'] == true,
+              archiveCleanupPending: row['archiveCleanupPending'] == true,
               mode: row['mode'] is String
                   ? row['mode'] as String
                   : 'CONTINUOUS',
@@ -148,13 +152,17 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
           .toList();
       setState(() {
         _cameras = cameras;
-        if (!cameras.any((camera) => camera.cameraId == _expandedCameraId)) {
+        if (!cameras.any(
+          (camera) => camera.cameraId == _expandedCameraId && !camera.archived,
+        )) {
           _expandedCameraId = null;
         }
         _loading = false;
       });
       await Future.wait(
-        cameras.map((camera) => _refreshStatus(camera.cameraId, generation)),
+        cameras
+            .where((camera) => !camera.archived)
+            .map((camera) => _refreshStatus(camera.cameraId, generation)),
       );
       if (mounted && generation == _generation) {
         setState(() => _statusPending = false);
@@ -270,6 +278,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
 
   Color _stateColor(BuildContext context, CameraHomeEntry camera) {
     final scheme = Theme.of(context).colorScheme;
+    if (camera.archived) return scheme.outline;
     if (!camera.enabled) return scheme.outline;
     if (_active[camera.cameraId] == true) return scheme.primary;
     final state = _states[camera.cameraId];
@@ -279,7 +288,9 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
 
   Widget _stateBadge(CameraHomeEntry camera) {
     final color = _stateColor(context, camera);
-    final state = _states[camera.cameraId] ?? 'Loading';
+    final state = camera.archived
+        ? 'ARCHIVED'
+        : _states[camera.cameraId] ?? 'Loading';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
@@ -311,12 +322,13 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
   Widget _cameraActions(CameraHomeEntry camera) => Wrap(
     spacing: 4,
     children: [
-      TextButton(
-        onPressed: camera.enabled && !_previewBlocked
-            ? () => _openLive(camera)
-            : null,
-        child: const Text('Live'),
-      ),
+      if (!camera.archived)
+        TextButton(
+          onPressed: camera.enabled && !_previewBlocked
+              ? () => _openLive(camera)
+              : null,
+          child: const Text('Live'),
+        ),
       TextButton(
         onPressed: () => _openPage(
           CameraRecordingsScreen(
@@ -335,26 +347,30 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
         ),
         child: const Text('Images'),
       ),
-      TextButton(
-        onPressed: () => _openPage(
-          CameraRecordingSettingsScreen(
-            cameraId: camera.cameraId,
-            cameraName: camera.name,
+      if (!camera.archived)
+        TextButton(
+          onPressed: () => _openPage(
+            CameraRecordingSettingsScreen(
+              cameraId: camera.cameraId,
+              cameraName: camera.name,
+            ),
           ),
+          child: const Text('Settings'),
         ),
-        child: const Text('Settings'),
-      ),
-      TextButton(
-        onPressed: () => _openPage(
-          CameraSetupScreen(
-            cameraId: camera.cameraId,
-            cameraName: camera.name,
-            enabled: camera.enabled,
+      if (!camera.archived)
+        TextButton(
+          onPressed: () => _openPage(
+            CameraSetupScreen(
+              cameraId: camera.cameraId,
+              cameraName: camera.name,
+              enabled: camera.enabled,
+            ),
           ),
+          child: const Text('Setup'),
         ),
-        child: const Text('Setup'),
-      ),
-      if (_active[camera.cameraId] == true)
+      if (camera.archived)
+        const SizedBox.shrink()
+      else if (_active[camera.cameraId] == true)
         TextButton(
           onPressed: () => _record(camera, false),
           child: const Text('Stop'),
@@ -431,7 +447,11 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                           Text(
-                            camera.enabled ? 'Enabled' : 'Disabled',
+                            camera.archived
+                                ? 'Archived · media retained'
+                                : camera.enabled
+                                ? 'Enabled'
+                                : 'Disabled',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],
@@ -442,14 +462,20 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
                 const SizedBox(height: 14),
                 _stateBadge(camera),
                 const SizedBox(height: 10),
-                Text(
-                  'Capture: ${camera.mode}  ·  '
-                  'Video ${camera.videoEnabled ? 'on' : 'off'}  ·  '
-                  'Images ${camera.imageEnabled ? 'on' : 'off'}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                if (camera.archiveCleanupPending)
+                  Text(
+                    'Credential cleanup pending; reopen A-NVR to retry.',
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
-                ),
+                if (!camera.archived)
+                  Text(
+                    'Capture: ${camera.mode}  ·  '
+                    'Video ${camera.videoEnabled ? 'on' : 'off'}  ·  '
+                    'Images ${camera.imageEnabled ? 'on' : 'off'}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 if (_verifiedClips[camera.cameraId] case final int clips)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
@@ -548,11 +574,21 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
 
   Widget _grid() => LayoutBuilder(
     builder: (context, constraints) {
+      final activeCameras = _cameras
+          .where((camera) => !camera.archived)
+          .toList();
       final visibleCameras = _expandedCameraId == null
-          ? _cameras
-          : _cameras
+          ? activeCameras
+          : activeCameras
                 .where((camera) => camera.cameraId == _expandedCameraId)
                 .toList();
+      if (visibleCameras.isEmpty) {
+        return const Center(
+          child: Text(
+            'No active cameras. Open Camera List to browse archived media.',
+          ),
+        );
+      }
       final columns = visibleCameras.length >= 2 && constraints.maxWidth >= 360
           ? 2
           : 1;
@@ -655,7 +691,9 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
               key: ValueKey('selector-${camera.cameraId}'),
               title: Text(camera.name),
               subtitle: Text(
-                'Recorder: ${_states[camera.cameraId] ?? 'Loading'}',
+                camera.archived
+                    ? 'Archived media'
+                    : 'Recorder: ${_states[camera.cameraId] ?? 'Loading'}',
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _openPage(
@@ -716,7 +754,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
         title: const Text('Add camera / diagnostics'),
         onTap: () => _openPage(widget.diagnosticsBuilder(context)),
       ),
-      for (final camera in _cameras) ...[
+      for (final camera in _cameras.where((camera) => !camera.archived)) ...[
         ListTile(
           title: Text('${camera.name} recording settings'),
           onTap: () => _openPage(

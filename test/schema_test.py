@@ -5,8 +5,12 @@ from pathlib import Path
 
 
 schema = json.loads(
+    Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/13.json").read_text()
+)
+prior_archive = json.loads(
     Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/12.json").read_text()
 )
+assert prior_archive["database"]["version"] == 12
 prior_preview = json.loads(
     Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/11.json").read_text()
 )
@@ -51,11 +55,13 @@ prior_boundary = json.loads(
     Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/4.json").read_text()
 )
 assert prior_boundary["database"]["version"] == 4
-assert schema["database"]["version"] == 12
+assert schema["database"]["version"] == 13
 entities = {item["tableName"]: item for item in schema["database"]["entities"]}
 camera = entities["camera"]
-assert camera["createSql"] == previous["database"]["entities"][0]["createSql"]
 columns = {field["columnName"] for field in camera["fields"]}
+assert "archivedUtc" in columns
+assert "archivedUtc" not in {field["columnName"] for field in
+                             prior_archive["database"]["entities"][0]["fields"]}
 assert camera["primaryKey"]["columnNames"] == ["id"]
 assert {"id", "name", "host", "port", "path", "username", "credentialRef"} <= columns
 assert "password" not in {column.lower() for column in columns}

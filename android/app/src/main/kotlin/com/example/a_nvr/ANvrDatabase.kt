@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     RecordingBoundaryEntity::class, RecorderPolicyEntity::class,
     CameraCapabilityEntity::class, CameraPreviewEntity::class,
     SnapshotEntity::class],
-    version = 12, exportSchema = true, autoMigrations = [
+    version = 13, exportSchema = true, autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7),
@@ -52,11 +52,17 @@ internal abstract class ANvrDatabase : RoomDatabase() {
                     "checkedUtc INTEGER)")
             }
         }
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE camera ADD COLUMN archivedUtc INTEGER")
+            }
+        }
 
         fun get(context: Context): ANvrDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext,
                 ANvrDatabase::class.java, "a_nvr.db")
-                .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
+                    MIGRATION_12_13)
                 .build().also { instance = it }
         }
     }

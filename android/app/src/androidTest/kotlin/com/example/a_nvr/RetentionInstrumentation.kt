@@ -43,6 +43,7 @@ class RetentionInstrumentation : Instrumentation() {
     private var verifyConcurrentImouHome = false
     private var verifyExistingImouThumbnail = false
     private var verifyImouThumbnailGallery = false
+    private var verifyCameraArchiveSynthetic = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
@@ -69,6 +70,8 @@ class RetentionInstrumentation : Instrumentation() {
             arguments?.getString("verifyExistingImouThumbnail") == "true"
         verifyImouThumbnailGallery =
             arguments?.getString("verifyImouThumbnailGallery") == "true"
+        verifyCameraArchiveSynthetic =
+            arguments?.getString("verifyCameraArchiveSynthetic") == "true"
         start()
     }
 
@@ -254,12 +257,21 @@ class RetentionInstrumentation : Instrumentation() {
         } else true
         if (verifyImouThumbnailGallery) result.putString("gallery",
             if (galleryPassed) "PASS" else "FAIL")
+        val archivePassed = if (verifyCameraArchiveSynthetic) try {
+            checkCameraArchiveSynthetic()
+            true
+        } catch (failure: Throwable) {
+            result.putString("archiveFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyCameraArchiveSynthetic) result.putString("archive",
+            if (archivePassed) "PASS" else "FAIL")
         finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed &&
                 seekPassed &&
                 imagePassed && activeImagePassed && stoppedImagePassed && intervalPassed &&
                 imageOnlyPassed && videoOnlyPassed && gridPassed && gridRecorderPassed &&
                 thumbnailPassed && galleryPassed && concurrentHomePassed && expandPassed &&
-                bridgePassed)
+                bridgePassed && archivePassed)
             Activity.RESULT_OK else
             Activity.RESULT_CANCELED, result)
     }
@@ -1181,6 +1193,56 @@ class RetentionInstrumentation : Instrumentation() {
         check(policy.mode == "CONTINUOUS")
         check(policy.quotaBytes == 1024L * 1024 * 1024)
         check(policy.retentionDays == null)
+    }
+
+    private fun checkCameraArchiveSynthetic() {
+        val database = Room.inMemoryDatabaseBuilder(targetContext,
+            ANvrDatabase::class.java).build()
+        val root = File(targetContext.cacheDir, "archive-selftest-${UUID.randomUUID()}")
+        check(root.mkdirs())
+        val cameraId = UUID.randomUUID().toString()
+        val interruptedId = UUID.randomUUID().toString()
+        val credentials = CameraCredentialStore(targetContext)
+        try {
+            check(credentials.save(cameraId, byteArrayOf(1, 2, 3)))
+            val camera = CameraEntity(cameraId, "Archive fixture", "192.168.0.2",
+                554, "/synthetic", "fixture", cameraId, "MAIN", false,
+                1, 1, true)
+            database.cameras().insert(camera)
+            val segment = addSyntheticSegment(root, database.recorder(), cameraId,
+                1_800_000_000_000, false)
+            check(CameraArchiveCoordinator.archive(database, credentials, cameraId,
+                1_800_000_100_000) == "ARCHIVED")
+            val archived = database.cameras().find(cameraId)!!
+            check(!archived.enabled && archived.archivedUtc == 1_800_000_100_000L)
+            check(archived.host.isEmpty() && archived.port == 0 &&
+                archived.path.isEmpty() && archived.username.isEmpty() &&
+                archived.credentialRef == null && credentials.load(cameraId) == null)
+            check(database.recorder().segment(cameraId, segment.id)?.id == segment.id)
+            check(File(root, segment.relativePath).isFile)
+            check(database.cameras().updateNameAndEnabled(cameraId, "Changed", true,
+                1_800_000_200_000) == 0)
+            check(database.cameras().updateConnection(cameraId, "192.168.0.3",
+                554, "/changed", "user", cameraId, 1_800_000_200_000) == 0)
+            check(CameraArchiveCoordinator.archive(database, credentials, cameraId,
+                1_800_000_300_000) == "ARCHIVED")
+            check(database.cameras().find(cameraId)?.archivedUtc == 1_800_000_100_000L)
+            check(credentials.save(interruptedId, byteArrayOf(4, 5, 6)))
+            database.cameras().insert(camera.copy(id = interruptedId,
+                credentialRef = interruptedId))
+            check(database.cameras().markArchived(interruptedId,
+                1_800_000_400_000) == 1)
+            check(CameraArchiveCoordinator.reconcileArchived(database, credentials))
+            val repaired = database.cameras().find(interruptedId)!!
+            check(repaired.archivedUtc == 1_800_000_400_000L &&
+                repaired.credentialRef == null && repaired.host.isEmpty() &&
+                credentials.load(interruptedId) == null)
+        } finally {
+            credentials.delete(cameraId)
+            credentials.delete(interruptedId)
+            database.close()
+            root.deleteRecursively()
+        }
     }
 
     private fun checkRetention() {

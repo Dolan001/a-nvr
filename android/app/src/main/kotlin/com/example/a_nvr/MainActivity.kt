@@ -210,10 +210,20 @@ class MainActivity : FlutterActivity() {
                                             rows.associate { it.id to it.credentialRef })) {
                                         throw IllegalStateException("Credential reconciliation failed")
                                     }
-                                    rows.map {
+                                    CameraArchiveCoordinator.reconcileArchived(database,
+                                        CameraCredentialStore(applicationContext))
+                                    database.cameras().list().map {
                                         val policy = database.recorder().policy(it.id)
                                         mapOf("cameraId" to it.id, "name" to it.name,
                                             "enabled" to it.enabled,
+                                            "archived" to (it.archivedUtc != null),
+                                            "archiveCleanupPending" to
+                                                (it.archivedUtc != null &&
+                                                    (it.credentialRef != null ||
+                                                        it.host.isNotEmpty() ||
+                                                        it.port != 0 ||
+                                                        it.path.isNotEmpty() ||
+                                                        it.username.isNotEmpty())),
                                             "mode" to (policy?.mode ?: "CONTINUOUS"),
                                             "videoEnabled" to (policy?.videoEnabled ?: true),
                                             "imageEnabled" to (policy?.imageEnabled ?: false),
@@ -229,6 +239,43 @@ class MainActivity : FlutterActivity() {
                                 else result.success(cameras)
                             }
                         }, "a-nvr-camera-list").start()
+                    }
+                    "archiveSavedCamera" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            args?.get("confirmed") != true) {
+                            result.error("INVALID_INPUT", "Confirm camera removal.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!ContinuousRecordingService.cameraSetupUpdatePending
+                                .compareAndSet(false, true)) {
+                            result.error("BUSY", "A camera setup change is active.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val outcome = try {
+                                synchronized(ContinuousRecordingService.cameraSetupLock) {
+                                    if (ContinuousRecordingService.activeCameraId.get() != null ||
+                                        ContinuousRecordingService.activeSnapshotId.get() != null ||
+                                        SnapshotCaptureService.activeImageId.get() != null ||
+                                        PhaseZeroStatePolicy.isTransient(
+                                            PhaseZeroRecordingService.reconciledState())) "BUSY"
+                                    else CameraArchiveCoordinator.archive(
+                                        ANvrDatabase.get(applicationContext),
+                                        CameraCredentialStore(applicationContext), cameraId,
+                                        System.currentTimeMillis())
+                                }
+                            } catch (_: Exception) { "STORAGE_ERROR" }
+                            runOnUiThread {
+                                ContinuousRecordingService.cameraSetupUpdatePending.set(false)
+                                if (outcome in setOf("ARCHIVED", "CREDENTIAL_CLEANUP_PENDING")) {
+                                    HomeLiveTileRegistry.pauseCamera(cameraId)
+                                    result.success(outcome)
+                                } else result.error(outcome,
+                                    "Camera removal could not finish.", null)
+                            }
+                        }, "a-nvr-camera-archive").start()
                     }
                     "updateSavedCamera" -> {
                         val args = call.arguments as? Map<*, *>
@@ -279,6 +326,7 @@ class MainActivity : FlutterActivity() {
                         Thread({
                             val connection = try {
                                 ANvrDatabase.get(applicationContext).cameras().find(cameraId)
+                                    ?.takeIf { it.archivedUtc == null }
                                     ?.let { camera -> mapOf(
                                         "host" to camera.host,
                                         "port" to camera.port,
@@ -357,7 +405,8 @@ class MainActivity : FlutterActivity() {
                                     val database = ANvrDatabase.get(applicationContext)
                                     val camera = database.cameras().find(cameraId)
                                     val oldRef = camera?.credentialRef
-                                    if (camera != null && oldRef != null &&
+                                    if (camera != null && camera.archivedUtc == null &&
+                                        oldRef != null &&
                                         CameraSecretEnvelope.isValidCameraId(oldRef) &&
                                         credentials.finish(cameraId, oldRef)) {
                                         val hasExisting = try {
@@ -418,7 +467,7 @@ class MainActivity : FlutterActivity() {
                             val preview = try {
                                 val cameras = ANvrDatabase.get(applicationContext).cameras()
                                 val camera = cameras.find(cameraId)
-                                if (camera == null) null else {
+                                if (camera == null || camera.archivedUtc != null) null else {
                                     val saved = cameras.preview(cameraId)
                                     mapOf("saved" to (saved != null),
                                         "state" to if (saved?.connectionUpdatedUtc ==
@@ -446,7 +495,8 @@ class MainActivity : FlutterActivity() {
                                 synchronized(ContinuousRecordingService.cameraSetupLock) {
                                     val cameras = ANvrDatabase.get(applicationContext).cameras()
                                     val camera = cameras.find(cameraId)
-                                    if (camera == null || camera.path == path ||
+                                    if (camera == null || camera.archivedUtc != null ||
+                                        camera.path == path ||
                                         ContinuousRecordingService.activeCameraId.get() != null ||
                                         ContinuousRecordingService.cameraSetupUpdatePending.get())
                                         false

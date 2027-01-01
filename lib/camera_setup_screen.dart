@@ -286,6 +286,64 @@ class _CameraSetupScreenState extends State<CameraSetupScreen>
     }
   }
 
+  Future<void> _archive() async {
+    if (_busy) return;
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove this camera setup?'),
+        content: const Text(
+          'A-NVR will delete its saved device login and stop offering Live or Start. '
+          'Existing recordings and images stay under this camera’s original ID '
+          'in the archived library. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Remove setup, keep media'),
+          ),
+        ],
+      ),
+    );
+    if (approved != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _message = 'Removing saved camera setup…';
+    });
+    try {
+      final outcome = await _channel
+          .invokeMethod<String>('archiveSavedCamera', {
+            'cameraId': widget.cameraId,
+            'confirmed': true,
+          })
+          .timeout(const Duration(seconds: 8));
+      if (!mounted) return;
+      if (outcome == 'CREDENTIAL_CLEANUP_PENDING') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Camera archived; protected login cleanup will retry.',
+            ),
+          ),
+        );
+      }
+      Navigator.pop(context, true);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _message =
+              'Camera removal could not finish. Stop recording and try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text('${widget.cameraName} setup')),
@@ -372,6 +430,11 @@ class _CameraSetupScreenState extends State<CameraSetupScreen>
           OutlinedButton(
             onPressed: _busy ? null : _testPreview,
             child: const Text('Verify preview during recording'),
+          ),
+          const Divider(),
+          OutlinedButton(
+            onPressed: _busy ? null : _archive,
+            child: const Text('Remove camera setup, keep media'),
           ),
           if (_message.isNotEmpty) Text(_message),
         ],

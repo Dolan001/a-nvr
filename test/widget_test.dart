@@ -2185,6 +2185,86 @@ void main() {
     expect(recorderCalls, 0);
   });
 
+  testWidgets(
+    'archived camera is excluded from live grid but keeps its library',
+    (tester) async {
+      const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+      var recorderCalls = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getHomeLayout') return 'HOME_LIST';
+        if (call.method == 'listSavedCameras') {
+          return <Map<String, Object?>>[
+            {
+              'cameraId': cameraId,
+              'name': 'Archived fixture',
+              'enabled': false,
+              'archived': true,
+            },
+          ];
+        }
+        if (call.method == 'startContinuousRecording' ||
+            call.method == 'stopContinuousRecording') {
+          recorderCalls++;
+        }
+        return null;
+      });
+      await tester.pumpWidget(const ANvrApp());
+      await tester.pumpAndSettle();
+      expect(find.text('Archived · media retained'), findsOneWidget);
+      expect(find.text('Recordings'), findsWidgets);
+      expect(find.text('Images'), findsWidgets);
+      expect(find.text('Live'), findsNothing);
+      expect(find.text('Start'), findsNothing);
+      expect(find.text('Setup'), findsNothing);
+      expect(find.byType(AndroidView), findsNothing);
+      await tester.tap(find.text('Live Grid'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AndroidView), findsNothing);
+      expect(find.textContaining('No active cameras'), findsOneWidget);
+      expect(recorderCalls, 0);
+    },
+  );
+
+  testWidgets('camera archive requires confirmation and immutable camera ID', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    Map<dynamic, dynamic>? archived;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'archiveSavedCamera') {
+        archived = call.arguments as Map;
+        return 'ARCHIVED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CameraSetupScreen(
+          cameraId: cameraId,
+          cameraName: 'Fixture',
+          enabled: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Remove camera setup, keep media'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Remove camera setup, keep media'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('original ID'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(archived, isNull);
+    await tester.tap(find.text('Remove camera setup, keep media'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove setup, keep media'));
+    await tester.pumpAndSettle();
+    expect(archived, {'cameraId': cameraId, 'confirmed': true});
+  });
+
   testWidgets('Home expands one live tile without touching the recorder', (
     tester,
   ) async {

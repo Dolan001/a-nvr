@@ -51,6 +51,10 @@ internal object HomeLiveTileRegistry {
         } else main.post { tiles.toList().forEach { it.pauseForRecorder() } }
     }
 
+    fun pauseCamera(cameraId: String) = main.post {
+        tiles.toList().forEach { if (it.belongsTo(cameraId)) it.pause() }
+    }
+
     fun recorderFinished() = main.post {
         if (resumed) tiles.toList().forEach { it.resume() }
     }
@@ -104,6 +108,8 @@ internal class HomeLiveTile(private val context: Context,
     override fun getView(): View = container
 
     fun hasPlayer(): Boolean = player != null
+
+    fun belongsTo(expectedCameraId: String): Boolean = cameraId == expectedCameraId
 
     fun hasRenderedFrame(expectedCameraId: String): Boolean =
         cameraId == expectedCameraId && player != null && firstFrame

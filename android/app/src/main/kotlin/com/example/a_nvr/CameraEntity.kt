@@ -18,4 +18,5 @@ internal data class CameraEntity(
     val createdUtc: Long,
     val updatedUtc: Long,
     val enabled: Boolean,
+    val archivedUtc: Long? = null,
 )
