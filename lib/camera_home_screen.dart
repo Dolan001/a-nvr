@@ -19,9 +19,16 @@ typedef CameraHomeEntry = ({
 
 /// Camera list is the default Home. Grid creates native players only while visible.
 class CameraHomeScreen extends StatefulWidget {
-  const CameraHomeScreen({super.key, required this.diagnosticsBuilder});
+  const CameraHomeScreen({
+    super.key,
+    required this.diagnosticsBuilder,
+    required this.themeMode,
+    required this.onThemeModeChanged,
+  });
 
   final WidgetBuilder diagnosticsBuilder;
+  final ThemeMode themeMode;
+  final Future<bool> Function(ThemeMode) onThemeModeChanged;
 
   @override
   State<CameraHomeScreen> createState() => _CameraHomeScreenState();
@@ -33,9 +40,13 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
   List<CameraHomeEntry> _cameras = [];
   final Map<String, String> _states = {};
   final Map<String, bool> _active = {};
+  final Map<String, int> _verifiedClips = {};
+  final Map<String, int> _reconnectGaps = {};
   String _layout = 'HOME_LIST';
   String _message = '';
   bool _loading = true;
+  bool _statusPending = true;
+  bool _themeSaving = false;
   bool _visible = true;
   int _tab = 0;
   int _generation = 0;
@@ -87,6 +98,15 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
 
   Future<void> _reload() async {
     final generation = ++_generation;
+    if (mounted) {
+      setState(() {
+        _statusPending = true;
+        _states.clear();
+        _active.clear();
+        _verifiedClips.clear();
+        _reconnectGaps.clear();
+      });
+    }
     try {
       final rows = await _channel.invokeMethod<List<dynamic>>(
         'listSavedCameras',
@@ -118,20 +138,17 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
       setState(() {
         _cameras = cameras;
         _loading = false;
-        _states.removeWhere(
-          (id, _) => !cameras.any((camera) => camera.cameraId == id),
-        );
-        _active.removeWhere(
-          (id, _) => !cameras.any((camera) => camera.cameraId == id),
-        );
       });
-      for (final camera in cameras) {
-        _refreshStatus(camera.cameraId, generation);
+      await Future.wait(cameras.map((camera) =>
+          _refreshStatus(camera.cameraId, generation)));
+      if (mounted && generation == _generation) {
+        setState(() => _statusPending = false);
       }
     } catch (_) {
       if (mounted && generation == _generation) {
         setState(() {
           _loading = false;
+          _statusPending = false;
           _message = 'Saved camera list is unavailable.';
         });
       }
@@ -143,7 +160,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
       final status = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'getContinuousStatus',
         {'cameraId': cameraId},
-      );
+      ).timeout(const Duration(seconds: 8));
       if (!mounted ||
           generation != _generation ||
           !_cameras.any((camera) => camera.cameraId == cameraId)) {
@@ -154,10 +171,19 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
             ? status!['state'] as String
             : 'UNAVAILABLE';
         _active[cameraId] = status?['active'] == true;
+        final clips = status?['readySegments'];
+        final gaps = status?['reconnectGaps'];
+        if (clips is int && clips >= 0) _verifiedClips[cameraId] = clips;
+        if (gaps is int && gaps >= 0) _reconnectGaps[cameraId] = gaps;
       });
     } catch (_) {
       if (mounted && generation == _generation) {
-        setState(() => _states[cameraId] = 'UNAVAILABLE');
+        setState(() {
+          _states[cameraId] = 'UNAVAILABLE';
+          _active[cameraId] = false;
+          _verifiedClips.remove(cameraId);
+          _reconnectGaps.remove(cameraId);
+        });
       }
     }
   }
@@ -218,6 +244,8 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
   }
 
   bool get _recordingActive => _active.values.any((active) => active);
+  bool get _previewBlocked => _statusPending || _recordingActive ||
+      _states.values.any((state) => state == 'UNAVAILABLE');
 
   Color _stateColor(BuildContext context, CameraHomeEntry camera) {
     final scheme = Theme.of(context).colorScheme;
@@ -263,7 +291,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
     spacing: 4,
     children: [
       TextButton(
-        onPressed: camera.enabled && !_recordingActive
+        onPressed: camera.enabled && !_previewBlocked
             ? () => _openLive(camera)
             : null,
         child: const Text('Live'),
@@ -314,7 +342,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
         TextButton(
           onPressed:
               camera.enabled &&
-                  !_recordingActive &&
+                  !_previewBlocked &&
                   camera.mode == 'CONTINUOUS' &&
                   (camera.videoEnabled ||
                       (camera.imageEnabled && camera.imageInterval != null))
@@ -401,6 +429,23 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
+                if (_verifiedClips[camera.cameraId] case final int clips)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text('$clips verified video ${clips == 1 ? 'clip' : 'clips'}',
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ),
+                if ((_reconnectGaps[camera.cameraId] ?? 0) > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      '${_reconnectGaps[camera.cameraId]} reconnect '
+                      '${_reconnectGaps[camera.cameraId] == 1 ? 'gap' : 'gaps'} '
+                      'in latest session',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.error),
+                    ),
+                  ),
                 const Divider(height: 24),
                 _cameraActions(camera),
               ],
@@ -414,7 +459,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
   Widget _gridActions(CameraHomeEntry camera) => Row(
     children: [
       TextButton(
-        onPressed: camera.enabled && !_recordingActive
+        onPressed: camera.enabled && !_previewBlocked
             ? () => _openLive(camera)
             : null,
         child: const Text('Open live'),
@@ -467,7 +512,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
           if (_active[camera.cameraId] == true)
             const PopupMenuItem(value: 'stop', child: Text('Stop'))
           else if (camera.enabled &&
-              !_recordingActive &&
+              !_previewBlocked &&
               camera.mode == 'CONTINUOUS' &&
               (camera.videoEnabled ||
                   (camera.imageEnabled && camera.imageInterval != null)))
@@ -492,7 +537,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
         itemBuilder: (context, index) {
           final camera = _cameras[index];
           final canPreview =
-              index < 2 && camera.enabled && !_recordingActive && _visible;
+              index < 2 && camera.enabled && !_previewBlocked && _visible;
           return Card(
             key: ValueKey('grid-${camera.cameraId}'),
             child: Column(
@@ -507,7 +552,9 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
                         )
                       : Center(
                           child: Text(
-                            _recordingActive
+                            _statusPending
+                                ? 'Checking recorder status'
+                                : _recordingActive
                                 ? 'Preview paused for recording'
                                 : camera.enabled
                                 ? 'Preview paused'
@@ -560,6 +607,35 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
 
   Widget _settings() => ListView(
     children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+        child: Text('Appearance', style: Theme.of(context).textTheme.titleMedium),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: SegmentedButton<ThemeMode>(
+          segments: const [
+            ButtonSegment(value: ThemeMode.system, label: Text('System')),
+            ButtonSegment(value: ThemeMode.light, label: Text('Light')),
+            ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
+          ],
+          selected: {widget.themeMode},
+          onSelectionChanged: _themeSaving ? null : (selection) async {
+            setState(() => _themeSaving = true);
+            final saved = await widget.onThemeModeChanged(selection.first);
+            if (!mounted) return;
+            setState(() {
+              _themeSaving = false;
+              _message = saved ? '' : 'Appearance could not be saved.';
+            });
+          },
+        ),
+      ),
+      if (_message.isNotEmpty) Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Text(_message),
+      ),
+      const Divider(),
       ListTile(
         title: const Text('Add camera / diagnostics'),
         onTap: () => _openPage(widget.diagnosticsBuilder(context)),

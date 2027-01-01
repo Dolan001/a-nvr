@@ -54,6 +54,34 @@ class MainActivity : FlutterActivity() {
         stateChannel = channel
         channel.setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "getThemeMode" -> {
+                        Thread({
+                            val saved = try {
+                                getSharedPreferences("ui_theme", MODE_PRIVATE)
+                                    .getString("mode", "SYSTEM")
+                            } catch (_: Exception) { "SYSTEM" }
+                            runOnUiThread { result.success(
+                                if (saved in setOf("LIGHT", "DARK")) saved else "SYSTEM") }
+                        }, "a-nvr-theme-read").start()
+                    }
+                    "setThemeMode" -> {
+                        val mode = (call.arguments as? Map<*, *>)?.get("mode") as? String
+                        if (mode !in setOf("SYSTEM", "LIGHT", "DARK")) {
+                            result.error("INVALID_INPUT", "Choose an appearance mode.", null)
+                        } else {
+                            Thread({
+                                val saved = try {
+                                    getSharedPreferences("ui_theme", MODE_PRIVATE)
+                                        .edit().putString("mode", mode).commit()
+                                } catch (_: Exception) { false }
+                                runOnUiThread {
+                                    if (saved) result.success(mode)
+                                    else result.error("STORAGE_ERROR",
+                                        "Appearance was not saved.", null)
+                                }
+                            }, "a-nvr-theme-save").start()
+                        }
+                    }
                     "getHomeLayout" -> {
                         Thread({
                             val saved = try {

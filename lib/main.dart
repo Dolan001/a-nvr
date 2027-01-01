@@ -12,17 +12,70 @@ import 'app_theme.dart';
 
 void main() => runApp(const ANvrApp());
 
-class ANvrApp extends StatelessWidget {
+class ANvrApp extends StatefulWidget {
   const ANvrApp({super.key});
+
+  @override
+  State<ANvrApp> createState() => _ANvrAppState();
+}
+
+class _ANvrAppState extends State<ANvrApp> {
+  static const _channel = MethodChannel('a_nvr/phase0');
+  ThemeMode _themeMode = ThemeMode.system;
+  int _themeGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTheme();
+  }
+
+  Future<void> _loadTheme() async {
+    final generation = _themeGeneration;
+    try {
+      final saved = await _channel.invokeMethod<String>('getThemeMode');
+      if (mounted && generation == _themeGeneration) {
+        setState(() => _themeMode = _decodeTheme(saved));
+      }
+    } catch (_) {
+      // System remains the safe first-launch appearance.
+    }
+  }
+
+  static ThemeMode _decodeTheme(String? value) => switch (value) {
+    'LIGHT' => ThemeMode.light,
+    'DARK' => ThemeMode.dark,
+    _ => ThemeMode.system,
+  };
+
+  Future<bool> _setTheme(ThemeMode mode) async {
+    ++_themeGeneration;
+    final value = switch (mode) {
+      ThemeMode.light => 'LIGHT',
+      ThemeMode.dark => 'DARK',
+      ThemeMode.system => 'SYSTEM',
+    };
+    try {
+      final saved = await _channel.invokeMethod<String>(
+        'setThemeMode', {'mode': value});
+      if (saved != value || !mounted) return false;
+      setState(() => _themeMode = mode);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'A-NVR',
     theme: ANvrTheme.light(),
     darkTheme: ANvrTheme.dark(),
-    themeMode: ThemeMode.system,
+    themeMode: _themeMode,
     home: CameraHomeScreen(
       diagnosticsBuilder: (_) => const FeasibilityScreen(),
+      themeMode: _themeMode,
+      onThemeModeChanged: _setTheme,
     ),
   );
 }

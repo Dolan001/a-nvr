@@ -2021,7 +2021,12 @@ void main() {
         ];
       }
       if (call.method == 'getContinuousStatus') {
-        return {'state': 'STOPPED', 'active': false, 'readySegments': 2};
+        return {
+          'state': 'STOPPED',
+          'active': false,
+          'readySegments': 2,
+          'reconnectGaps': 1,
+        };
       }
       if (call.method == 'startContinuousRecording') {
         started = call.arguments as Map;
@@ -2034,6 +2039,8 @@ void main() {
     expect(find.text('Imou Ranger 2'), findsOneWidget);
     expect(find.text('Your cameras'), findsOneWidget);
     expect(find.text('Recorder: STOPPED'), findsOneWidget);
+    expect(find.text('2 verified video clips'), findsOneWidget);
+    expect(find.text('1 reconnect gap in latest session'), findsOneWidget);
     expect(find.byType(AndroidView), findsNothing);
     await tester.tap(find.text('Start'));
     await tester.pumpAndSettle();
@@ -2058,6 +2065,104 @@ void main() {
       find.text('No saved cameras. Add a camera to begin.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('appearance choice is saved and restored without recording', (
+    tester,
+  ) async {
+    var saved = 'SYSTEM';
+    var recorderCalls = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getThemeMode') return saved;
+      if (call.method == 'setThemeMode') {
+        saved = (call.arguments as Map)['mode'] as String;
+        return saved;
+      }
+      if (call.method == 'getHomeLayout') return 'HOME_LIST';
+      if (call.method == 'listSavedCameras') return <Object>[];
+      if (call.method == 'startContinuousRecording' ||
+          call.method == 'stopContinuousRecording') {
+        recorderCalls++;
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+    expect(saved, 'DARK');
+    expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+        ThemeMode.dark);
+    expect(recorderCalls, 0);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+        ThemeMode.dark);
+  });
+
+  testWidgets('Home hides stale recorder state while a refresh is pending', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    final pending = Completer<Map<String, Object?>>();
+    var statusCalls = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getHomeLayout') return 'HOME_LIST';
+      if (call.method == 'listSavedCameras') {
+        return <Map<String, Object?>>[
+          {'cameraId': cameraId, 'name': 'Imou Ranger 2', 'enabled': true},
+        ];
+      }
+      if (call.method == 'getContinuousStatus') {
+        statusCalls++;
+        if (statusCalls == 1) {
+          return {'state': 'STOPPED', 'active': false, 'readySegments': 2};
+        }
+        return pending.future;
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Recorder: STOPPED'), findsOneWidget);
+    await tester.tap(find.byTooltip('Refresh cameras'));
+    await tester.pump();
+    expect(find.text('Recorder: Loading'), findsOneWidget);
+    expect(find.text('2 verified video clips'), findsNothing);
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Start'))
+        .onPressed, isNull);
+    pending.complete({'state': 'RECORDING', 'active': true,
+      'readySegments': 3});
+    await tester.pumpAndSettle();
+    expect(find.text('Recorder: RECORDING'), findsOneWidget);
+    expect(find.text('3 verified video clips'), findsOneWidget);
+  });
+
+  testWidgets('Home does not admit preview or Start after status failure', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getHomeLayout') return 'HOME_LIST';
+      if (call.method == 'listSavedCameras') {
+        return <Map<String, Object?>>[
+          {'cameraId': cameraId, 'name': 'Imou Ranger 2', 'enabled': true},
+        ];
+      }
+      if (call.method == 'getContinuousStatus') {
+        throw PlatformException(code: 'STORAGE_ERROR');
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Recorder: UNAVAILABLE'), findsOneWidget);
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Start'))
+        .onPressed, isNull);
+    expect(find.byType(AndroidView), findsNothing);
   });
 
   testWidgets('Home layout selection is saved and restored', (tester) async {
