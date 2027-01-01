@@ -44,6 +44,7 @@ class RetentionInstrumentation : Instrumentation() {
     private var verifyExistingImouThumbnail = false
     private var verifyImouThumbnailGallery = false
     private var verifyCameraArchiveSynthetic = false
+    private var verifyArchivedMediaCleanupSynthetic = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
@@ -72,6 +73,8 @@ class RetentionInstrumentation : Instrumentation() {
             arguments?.getString("verifyImouThumbnailGallery") == "true"
         verifyCameraArchiveSynthetic =
             arguments?.getString("verifyCameraArchiveSynthetic") == "true"
+        verifyArchivedMediaCleanupSynthetic =
+            arguments?.getString("verifyArchivedMediaCleanupSynthetic") == "true"
         start()
     }
 
@@ -278,12 +281,21 @@ class RetentionInstrumentation : Instrumentation() {
         } else true
         if (verifyCameraArchiveSynthetic) result.putString("archive",
             if (archivePassed) "PASS" else "FAIL")
+        val cleanupPassed = if (verifyArchivedMediaCleanupSynthetic) try {
+            checkArchivedMediaCleanupSynthetic()
+            true
+        } catch (failure: Throwable) {
+            result.putString("archiveCleanupFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyArchivedMediaCleanupSynthetic) result.putString("archiveCleanup",
+            if (cleanupPassed) "PASS" else "FAIL")
         finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed &&
                 seekPassed &&
                 imagePassed && activeImagePassed && stoppedImagePassed && intervalPassed &&
                 imageOnlyPassed && videoOnlyPassed && gridPassed && gridRecorderPassed &&
                 thumbnailPassed && galleryPassed && concurrentHomePassed && expandPassed &&
-                bridgePassed && archivePassed)
+                bridgePassed && archivePassed && cleanupPassed)
             Activity.RESULT_OK else
             Activity.RESULT_CANCELED, result)
     }
@@ -1252,6 +1264,73 @@ class RetentionInstrumentation : Instrumentation() {
         } finally {
             credentials.delete(cameraId)
             credentials.delete(interruptedId)
+            database.close()
+            root.deleteRecursively()
+        }
+    }
+
+    private fun checkArchivedMediaCleanupSynthetic() {
+        val database = Room.inMemoryDatabaseBuilder(targetContext,
+            ANvrDatabase::class.java).build()
+        val root = File(targetContext.cacheDir, "archive-media-selftest-${UUID.randomUUID()}")
+        check(root.mkdirs())
+        val cameraId = UUID.randomUUID().toString()
+        val otherId = UUID.randomUUID().toString()
+        var leasedId: String? = null
+        try {
+            database.cameras().insert(CameraEntity(cameraId, "Archived fixture", "", 0,
+                "", "", null, "MAIN", false, 1, 1, true))
+            database.cameras().insert(CameraEntity(otherId, "Other fixture", "", 0,
+                "", "", null, "MAIN", false, 1, 1, true))
+            val removable = addSyntheticSegment(root, database.recorder(), cameraId,
+                1_800_000_000_000, false)
+            val pinned = addSyntheticSegment(root, database.recorder(), cameraId,
+                1_800_000_100_000, true)
+            val leased = addSyntheticSegment(root, database.recorder(), cameraId,
+                1_800_000_200_000, false)
+            leasedId = leased.id
+            MediaLeaseRegistry.acquire(leased.id)
+            val other = addSyntheticSegment(root, database.recorder(), otherId,
+                1_800_000_300_000, false)
+            val imageId = UUID.randomUUID().toString()
+            val imagePath = "media/v1/$cameraId/image/2027/01/01/" +
+                "1800000000000_$imageId.jpg"
+            val imageFile = File(root, imagePath)
+            check(imageFile.parentFile!!.mkdirs())
+            imageFile.writeBytes(byteArrayOf(1, 2, 3, 4))
+            database.snapshots().insert(SnapshotEntity(imageId, cameraId, null,
+                imagePath, "READY", 1_800_000_000_000, 4, 2, 2,
+                false, "LIVE_RTSP", 1_800_000_000_000, null))
+            val unknown = File(root, "media/v1/$cameraId/video/2027/01/01/unknown.mkv")
+            check(unknown.parentFile!!.mkdirs())
+            unknown.writeBytes(byteArrayOf(9))
+            check(ArchivedMediaCleanup.run(database, root, cameraId) == null)
+            check(database.cameras().markArchived(cameraId, 1_800_000_400_000) == 1)
+            val first = ArchivedMediaCleanup.run(database, root, cameraId)!!
+            check(first.deletedVideo == 1 && first.deletedImages == 1 &&
+                first.remainingVideo == 2 && first.remainingImages == 0 &&
+                !first.eligibleCleared)
+            check(!File(root, removable.relativePath).exists() && !imageFile.exists())
+            check(File(root, pinned.relativePath).isFile &&
+                File(root, leased.relativePath).isFile &&
+                File(root, other.relativePath).isFile && unknown.isFile)
+            MediaLeaseRegistry.release(leased.id)
+            leasedId = null
+            val second = ArchivedMediaCleanup.run(database, root, cameraId)!!
+            check(second.deletedVideo == 1 && second.remainingVideo == 1 &&
+                !second.eligibleCleared)
+            check(File(root, pinned.relativePath).isFile &&
+                File(root, other.relativePath).isFile && unknown.isFile)
+            val interrupted = addSyntheticSegment(root, database.recorder(), cameraId,
+                1_800_000_500_000, false)
+            check(database.recorder().markDeleting(cameraId, interrupted.id) == 1)
+            val recovered = ArchivedMediaCleanup.run(database, root, cameraId)!!
+            check(recovered.deletedVideo == 1 && recovered.remainingVideo == 1)
+            check(database.recorder().segment(cameraId, interrupted.id)?.state == "DELETED")
+            check(!File(root, interrupted.relativePath).exists() &&
+                File(root, pinned.relativePath).isFile && unknown.isFile)
+        } finally {
+            leasedId?.let { MediaLeaseRegistry.release(it) }
             database.close()
             root.deleteRecursively()
         }

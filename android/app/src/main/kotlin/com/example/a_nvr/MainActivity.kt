@@ -23,6 +23,7 @@ class MainActivity : FlutterActivity() {
     private val eventServiceProbing = AtomicBoolean(false)
     private val cameraSaving = AtomicBoolean(false)
     private val cameraListing = AtomicBoolean(false)
+    private val archivedMediaCleanupPending = AtomicBoolean(false)
     private val continuousStartPending = AtomicBoolean(false)
     private val policySaving = AtomicBoolean(false)
     private var stateChannel: MethodChannel? = null
@@ -296,6 +297,36 @@ class MainActivity : FlutterActivity() {
                                     "Camera removal could not finish.", null)
                             }
                         }, "a-nvr-camera-archive").start()
+                    }
+                    "deleteArchivedCameraEligibleMedia" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            args?.get("confirmed") != true) {
+                            result.error("INVALID_INPUT", "Confirm archived media cleanup.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!archivedMediaCleanupPending.compareAndSet(false, true)) {
+                            result.error("BUSY", "Archived media cleanup is active.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val cleanup = try {
+                                ArchivedMediaCleanup.run(ANvrDatabase.get(applicationContext),
+                                    filesDir, cameraId)
+                            } catch (_: Exception) { null }
+                            runOnUiThread {
+                                archivedMediaCleanupPending.set(false)
+                                if (cleanup == null) result.error("DELETE_BLOCKED",
+                                    "Archived media cleanup could not finish.", null)
+                                else result.success(mapOf(
+                                    "deletedVideo" to cleanup.deletedVideo,
+                                    "deletedImages" to cleanup.deletedImages,
+                                    "remainingVideo" to cleanup.remainingVideo,
+                                    "remainingImages" to cleanup.remainingImages,
+                                    "eligibleCleared" to cleanup.eligibleCleared))
+                            }
+                        }, "a-nvr-archived-media-cleanup").start()
                     }
                     "updateSavedCamera" -> {
                         val args = call.arguments as? Map<*, *>

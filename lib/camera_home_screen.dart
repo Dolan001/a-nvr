@@ -243,6 +243,58 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
     }
   }
 
+  Future<void> _deleteArchivedMedia(CameraHomeEntry camera) async {
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Delete ${camera.name} retained media?'),
+        content: const Text(
+          'A-NVR will permanently delete eligible unpinned recordings and images '
+          'for this archived camera. Pinned, in-use, incomplete, and unknown files '
+          'stay on the phone. You can repeat cleanup after reviewing what remains.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete eligible media'),
+          ),
+        ],
+      ),
+    );
+    if (approved != true || !mounted) return;
+    try {
+      final summary = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>(
+            'deleteArchivedCameraEligibleMedia',
+            {'cameraId': camera.cameraId, 'confirmed': true},
+          )
+          .timeout(const Duration(seconds: 30));
+      if (!mounted) return;
+      final video = summary?['deletedVideo'];
+      final images = summary?['deletedImages'];
+      final remainingVideo = summary?['remainingVideo'];
+      final remainingImages = summary?['remainingImages'];
+      setState(
+        () => _message =
+            '${camera.name}: deleted $video recordings and $images images. '
+            '$remainingVideo video records and $remainingImages image records remain.',
+      );
+      _reload();
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _message =
+              '${camera.name}: eligible media cleanup could not finish. '
+              'Review the camera library before retrying.',
+        );
+      }
+    }
+  }
+
   Future<void> _openLive(CameraHomeEntry camera) async {
     setState(() => _visible = false);
     try {
@@ -347,6 +399,11 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
         ),
         child: const Text('Images'),
       ),
+      if (camera.archived)
+        TextButton(
+          onPressed: () => _deleteArchivedMedia(camera),
+          child: const Text('Delete eligible media'),
+        ),
       if (!camera.archived)
         TextButton(
           onPressed: () => _openPage(

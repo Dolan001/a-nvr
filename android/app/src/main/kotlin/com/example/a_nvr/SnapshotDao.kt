@@ -52,6 +52,10 @@ internal interface SnapshotDao {
         "AND state IN ('READY', 'RECOVERED')")
     fun readyCount(cameraId: String): Int
 
+    @Query("SELECT COUNT(*) FROM snapshot WHERE cameraId = :cameraId " +
+        "AND state != 'DELETED'")
+    fun remainingRecordCount(cameraId: String): Int
+
     @Query("SELECT * FROM snapshot WHERE cameraId = :cameraId " +
         "AND state IN ('READY', 'RECOVERED') AND pinned = 0 " +
         "ORDER BY capturedUtc ASC, id ASC LIMIT :limit")

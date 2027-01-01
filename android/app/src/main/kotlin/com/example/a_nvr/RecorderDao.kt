@@ -94,6 +94,10 @@ internal interface RecorderDao {
         "AND state IN ('WRITING', 'FINALIZING', 'DELETING') ORDER BY startUtc ASC, id ASC LIMIT :limit")
     fun unsettledSegments(cameraId: String, limit: Int): List<RecordingSegmentEntity>
 
+    @Query("SELECT * FROM recording_segment WHERE cameraId = :cameraId " +
+        "AND state = 'DELETING' ORDER BY startUtc ASC, id ASC LIMIT :limit")
+    fun deleting(cameraId: String, limit: Int): List<RecordingSegmentEntity>
+
     @Query("SELECT COALESCE(SUM(byteSize), 0) FROM recording_segment WHERE cameraId = :cameraId " +
         "AND state IN ('READY', 'RECOVERED', 'QUARANTINED', 'WRITING', 'FINALIZING', 'DELETING')")
     fun ownedBytes(cameraId: String): Long
@@ -129,6 +133,10 @@ internal interface RecorderDao {
     @Query("SELECT COUNT(*) FROM recording_segment WHERE cameraId = :cameraId " +
         "AND state IN ('READY', 'RECOVERED')")
     fun readyCount(cameraId: String): Int
+
+    @Query("SELECT COUNT(*) FROM recording_segment WHERE cameraId = :cameraId " +
+        "AND state != 'DELETED'")
+    fun remainingRecordCount(cameraId: String): Int
 
     @Query("UPDATE recorder_intent SET state = :state, lastCheckpointUtc = :checkpointUtc, " +
         "lastDurableEndUtc = :durableEndUtc, lastErrorCode = :errorCode, updatedUtc = :now " +

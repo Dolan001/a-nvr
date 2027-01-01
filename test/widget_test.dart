@@ -2265,6 +2265,51 @@ void main() {
     expect(archived, {'cameraId': cameraId, 'confirmed': true});
   });
 
+  testWidgets('archived media cleanup is confirmed and camera scoped', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    Map<dynamic, dynamic>? cleanup;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getHomeLayout') return 'HOME_LIST';
+      if (call.method == 'listSavedCameras') {
+        return <Map<String, Object?>>[
+          {
+            'cameraId': cameraId,
+            'name': 'Archived fixture',
+            'enabled': false,
+            'archived': true,
+          },
+        ];
+      }
+      if (call.method == 'deleteArchivedCameraEligibleMedia') {
+        cleanup = call.arguments as Map;
+        return {
+          'deletedVideo': 1,
+          'deletedImages': 1,
+          'remainingVideo': 2,
+          'remainingImages': 0,
+          'eligibleCleared': false,
+        };
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete eligible media'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Pinned, in-use, incomplete'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(cleanup, isNull);
+    await tester.tap(find.text('Delete eligible media'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete eligible media').last);
+    await tester.pumpAndSettle();
+    expect(cleanup, {'cameraId': cameraId, 'confirmed': true});
+    expect(find.textContaining('2 video records'), findsOneWidget);
+  });
+
   testWidgets('Home expands one live tile without touching the recorder', (
     tester,
   ) async {
