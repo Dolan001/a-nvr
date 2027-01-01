@@ -6,7 +6,7 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 | Phase | Status | Evidence |
 |---|---|---|
 | 0 | BLOCKED | Owner identified the played Imou view; fresh S10e tests passed bounded capture, route source check, metadata, visual playback, short locked-screen capture and explicit Stop. Long background/event/dual-camera/offline gates remain unverified |
-| 1 | IN PROGRESS | Saved Imou setup and bounded saved-ID capture passed on the S10e; versioned bridge and full setup lifecycle remain open |
+| 1 | IN PROGRESS | Saved Imou setup and bounded saved-ID capture passed on the S10e; the read-only v1 `getCapabilities` envelope is implemented, while recording/media migration and full setup lifecycle remain open |
 | 2 | IN PROGRESS | Early native continuous service built and installed; owner confirmed STOPPED and playback after both the first run (2 verified segments) and the locked run (17 verified segments). Recovery and retention gates remain open |
 | 3 | IN PROGRESS | Home defaults to Live Grid with Camera List selectable; Imou first-frame, lifecycle release, recorder priority and verified separate-preview overlap passed bounded S10e checks. Camera-scoped media and appearance increments also passed bounded checks; completed export, profile performance, remaining library controls and dual-camera grid remain open |
 | 4 | NOT RUN | pending |
@@ -14,6 +14,16 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 
 ## Current next action
 Imou continuous foundation implementation is in progress by explicit owner direction (ADR-025), while Phase 0 stays BLOCKED. Keep the private `.mkv.part` files untrusted; verified completed segments passed bounded native capture, socket source check, metadata and owner-observed visual playback on the S10e, including 5-minute and 30-minute locked-screen runs, one task-swipe and one no-WAN Wi-Fi capture. Explicit Stop and controlled process-death classification passed; seeking and file repair remain unverified. Imou's bounded live preview and a five-minute main-record/substream-preview overlap passed with owner-observed moving video and playback; using the main stream for both failed with `SHORT_CAPTURE`. The Home Live Grid is now the default under ADR-027; its cold-start and active-grid resource gates need profile/release measurement. Meari local access is deferred by the owner; Meari and dual-camera gates remain BLOCKED. Imou's camera-native event capability remains unknown after HTTP, multicast and selected-camera unicast probes. Manual phone hotspot moved to future development in docs/18_WIFI_ONLY_SCOPE.md and is no longer a P0 gate. The S10e has no SIM or household mobile-data connection, so the mobile-data-on route test needs a different device/service. No production reliability claim is made.
+
+## Phase 1 versioned bridge foundation — 1 January 2027
+
+The existing `a_nvr/phase0` channel remains in use by the app. A new `local_nvr/methods/v1` channel now accepts canonical UUID request IDs and the `{v, requestId, args}` envelope for a read-only `getCapabilities` call. It returns Android API level, notification permission state, only the currently supported v1 method, and local MKV/JPEG formats. Version mismatch, unsupported methods and nonempty capabilities arguments return fixed error envelopes; malformed outer requests are rejected. No camera address, login, path, media or raw native log enters this response. A typed Flutter client validates matching response IDs and fields. This is one method, not the complete Phase 1 bridge or an assertion of universal camera support.
+
+| Check | Status | Evidence / remaining work |
+|---|---|---|
+| Envelope and typed client | PASS (unit) | Standalone JDK 17 `BridgeV1EnvelopeTest` exited 0; `test/bridge_v1_test.dart` passed 3/3. The full `flutter test --reporter compact` suite passed 63/63, `flutter analyze`, `python3 test/schema_test.py`, offline JDK 17 `:app:assembleDebug :app:assembleDebugAndroidTest`, 16 KB APK `zipalign`, and `git diff --check` exited 0. |
+| Locked S10e synthetic check | PASS (helper only) | The updated APK installed over saved app data with no active A-NVR recorder. `adb shell am instrument -w -e verifyBridgeV1 true ...RetentionInstrumentation` returned `bridgeV1=PASS`, `retention=PASS`, code -1. This invokes the native envelope adapter on device; an end-to-end Flutter-to-Android call on the new channel is NOT RUN. |
+| Full v1 migration | NOT RUN | Camera/media/recorder commands, durable request deduplication, events with generation/sequence, operation polling, and method-level DTO parity remain on the roadmap. Existing recording behavior is unchanged. |
 
 ## Live Grid Home default — 1 January 2027
 

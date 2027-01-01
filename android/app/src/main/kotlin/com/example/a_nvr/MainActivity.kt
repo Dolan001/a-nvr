@@ -53,6 +53,22 @@ class MainActivity : FlutterActivity() {
             "a_nvr/live_tile", HomeLiveTileFactory())
         flutterEngine.platformViewsController.registry.registerViewFactory(
             "a_nvr/image_thumbnail", SnapshotThumbnailFactory())
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+            "local_nvr/methods/v1").setMethodCallHandler { call, result ->
+            val capabilities = mapOf<String, Any>(
+                "androidApi" to Build.VERSION.SDK_INT,
+                "notificationPermission" to if (Build.VERSION.SDK_INT < 33)
+                    "NOT_REQUIRED" else if (checkSelfPermission(
+                        Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+                    "GRANTED" else "DENIED",
+                "supportedMethods" to listOf("getCapabilities"),
+                "videoContainers" to listOf("mkv"),
+                "imageFormats" to listOf("jpeg"))
+            val response = BridgeV1Envelope.handle(call.method, call.arguments, capabilities)
+            if (response == null) result.error("INVALID_INPUT",
+                "Use a canonical request ID and v1 request envelope.", null)
+            else result.success(response)
+        }
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "a_nvr/phase0")
         stateChannel = channel
         channel.setMethodCallHandler { call, result ->

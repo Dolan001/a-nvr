@@ -37,6 +37,7 @@ class RetentionInstrumentation : Instrumentation() {
     private var verifyVideoOnlyImou = false
     private var verifyHomeGridImou = false
     private var verifyHomeExpandImou = false
+    private var verifyBridgeV1 = false
     private var verifyHomeGridRecorderImou = false
     private var verifyConcurrentImouHome = false
     private var verifyExistingImouThumbnail = false
@@ -58,6 +59,7 @@ class RetentionInstrumentation : Instrumentation() {
         verifyVideoOnlyImou = arguments?.getString("verifyVideoOnlyImou") == "true"
         verifyHomeGridImou = arguments?.getString("verifyHomeGridImou") == "true"
         verifyHomeExpandImou = arguments?.getString("verifyHomeExpandImou") == "true"
+        verifyBridgeV1 = arguments?.getString("verifyBridgeV1") == "true"
         verifyHomeGridRecorderImou =
             arguments?.getString("verifyHomeGridRecorderImou") == "true"
         verifyConcurrentImouHome = arguments?.getString("verifyConcurrentImouHome") == "true"
@@ -190,6 +192,21 @@ class RetentionInstrumentation : Instrumentation() {
         } else true
         if (verifyHomeExpandImou) result.putString("homeExpand",
             if (expandPassed) "PASS" else "FAIL")
+        val bridgePassed = if (verifyBridgeV1) try {
+            val requestId = UUID.randomUUID().toString()
+            val request = mapOf("v" to 1, "requestId" to requestId,
+                "args" to emptyMap<String, Any>())
+            val reply = BridgeV1Envelope.handle("getCapabilities", request,
+                mapOf("androidApi" to android.os.Build.VERSION.SDK_INT))
+            check(reply?.get("ok") == true && reply["requestId"] == requestId)
+            check((reply["data"] as? Map<*, *>)?.get("androidApi") ==
+                android.os.Build.VERSION.SDK_INT)
+            check(BridgeV1Envelope.handle("getCapabilities",
+                request + ("v" to 2), emptyMap())?.get("ok") == false)
+            true
+        } catch (_: Throwable) { false } else true
+        if (verifyBridgeV1) result.putString("bridgeV1",
+            if (bridgePassed) "PASS" else "FAIL")
         val gridRecorderPassed = if (verifyHomeGridRecorderImou) try {
             checkHomeGridRecorderImou(result)
             true
@@ -229,7 +246,8 @@ class RetentionInstrumentation : Instrumentation() {
         finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed &&
                 imagePassed && activeImagePassed && stoppedImagePassed && intervalPassed &&
                 imageOnlyPassed && videoOnlyPassed && gridPassed && gridRecorderPassed &&
-                thumbnailPassed && galleryPassed && concurrentHomePassed && expandPassed)
+                thumbnailPassed && galleryPassed && concurrentHomePassed && expandPassed &&
+                bridgePassed)
             Activity.RESULT_OK else
             Activity.RESULT_CANCELED, result)
     }
