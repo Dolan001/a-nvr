@@ -66,7 +66,9 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
     try {
       final layout = await _channel.invokeMethod<String>('getHomeLayout');
       if (!mounted) return;
-      setState(() => _layout = layout == 'HOME_GRID' ? 'HOME_GRID' : 'HOME_LIST');
+      setState(
+        () => _layout = layout == 'HOME_GRID' ? 'HOME_GRID' : 'HOME_LIST',
+      );
     } catch (_) {
       // The safe first-launch choice remains List.
     }
@@ -86,29 +88,42 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
   Future<void> _reload() async {
     final generation = ++_generation;
     try {
-      final rows = await _channel.invokeMethod<List<dynamic>>('listSavedCameras');
+      final rows = await _channel.invokeMethod<List<dynamic>>(
+        'listSavedCameras',
+      );
       if (!mounted || generation != _generation) return;
       final cameras = (rows ?? [])
           .whereType<Map>()
           .where((row) => row['cameraId'] is String && row['name'] is String)
-          .map<CameraHomeEntry>((row) => (
-                cameraId: row['cameraId'] as String,
-                name: row['name'] as String,
-                enabled: row['enabled'] is bool ? row['enabled'] as bool : true,
-                mode: row['mode'] is String ? row['mode'] as String : 'CONTINUOUS',
-                videoEnabled: row['videoEnabled'] is bool
-                    ? row['videoEnabled'] as bool : true,
-                imageEnabled: row['imageEnabled'] is bool
-                    ? row['imageEnabled'] as bool : false,
-                imageInterval: row['snapshotIntervalSeconds'] is int
-                    ? row['snapshotIntervalSeconds'] as int : null,
-              ))
+          .map<CameraHomeEntry>(
+            (row) => (
+              cameraId: row['cameraId'] as String,
+              name: row['name'] as String,
+              enabled: row['enabled'] is bool ? row['enabled'] as bool : true,
+              mode: row['mode'] is String
+                  ? row['mode'] as String
+                  : 'CONTINUOUS',
+              videoEnabled: row['videoEnabled'] is bool
+                  ? row['videoEnabled'] as bool
+                  : true,
+              imageEnabled: row['imageEnabled'] is bool
+                  ? row['imageEnabled'] as bool
+                  : false,
+              imageInterval: row['snapshotIntervalSeconds'] is int
+                  ? row['snapshotIntervalSeconds'] as int
+                  : null,
+            ),
+          )
           .toList();
       setState(() {
         _cameras = cameras;
         _loading = false;
-        _states.removeWhere((id, _) => !cameras.any((camera) => camera.cameraId == id));
-        _active.removeWhere((id, _) => !cameras.any((camera) => camera.cameraId == id));
+        _states.removeWhere(
+          (id, _) => !cameras.any((camera) => camera.cameraId == id),
+        );
+        _active.removeWhere(
+          (id, _) => !cameras.any((camera) => camera.cameraId == id),
+        );
       });
       for (final camera in cameras) {
         _refreshStatus(camera.cameraId, generation);
@@ -126,14 +141,18 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
   Future<void> _refreshStatus(String cameraId, int generation) async {
     try {
       final status = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'getContinuousStatus', {'cameraId': cameraId});
-      if (!mounted || generation != _generation ||
+        'getContinuousStatus',
+        {'cameraId': cameraId},
+      );
+      if (!mounted ||
+          generation != _generation ||
           !_cameras.any((camera) => camera.cameraId == cameraId)) {
         return;
       }
       setState(() {
         _states[cameraId] = status?['state'] is String
-            ? status!['state'] as String : 'UNAVAILABLE';
+            ? status!['state'] as String
+            : 'UNAVAILABLE';
         _active[cameraId] = status?['active'] == true;
       });
     } catch (_) {
@@ -148,16 +167,21 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
     try {
       await _channel.invokeMethod<String>(
         start ? 'startContinuousRecording' : 'stopContinuousRecording',
-        {'cameraId': camera.cameraId});
+        {'cameraId': camera.cameraId},
+      );
       if (mounted) {
-        setState(() => _message = start
-            ? '${camera.name}: capture start accepted.'
-            : '${camera.name}: Stop accepted; refresh after finalization.');
+        setState(
+          () => _message = start
+              ? '${camera.name}: capture start accepted.'
+              : '${camera.name}: Stop accepted; refresh after finalization.',
+        );
       }
     } on PlatformException catch (error) {
       if (mounted) setState(() => _message = '${camera.name}: ${error.code}.');
     } catch (_) {
-      if (mounted) setState(() => _message = '${camera.name}: action unavailable.');
+      if (mounted) {
+        setState(() => _message = '${camera.name}: action unavailable.');
+      }
     } finally {
       if (mounted) {
         setState(() => _visible = true);
@@ -169,12 +193,15 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
   Future<void> _openLive(CameraHomeEntry camera) async {
     setState(() => _visible = false);
     try {
-      await _channel.invokeMethod<String>('startSavedCameraLive',
-          {'cameraId': camera.cameraId});
+      await _channel.invokeMethod<String>('startSavedCameraLive', {
+        'cameraId': camera.cameraId,
+      });
     } on PlatformException catch (error) {
       if (mounted) setState(() => _message = '${camera.name}: ${error.code}.');
     } catch (_) {
-      if (mounted) setState(() => _message = '${camera.name}: live view unavailable.');
+      if (mounted) {
+        setState(() => _message = '${camera.name}: live view unavailable.');
+      }
     } finally {
       if (mounted) setState(() => _visible = true);
     }
@@ -182,7 +209,9 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
 
   Future<void> _openPage(Widget page) async {
     setState(() => _visible = false);
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => page));
     if (!mounted) return;
     setState(() => _visible = true);
     _reload();
@@ -190,152 +219,316 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
 
   bool get _recordingActive => _active.values.any((active) => active);
 
+  Color _stateColor(BuildContext context, CameraHomeEntry camera) {
+    final scheme = Theme.of(context).colorScheme;
+    if (!camera.enabled) return scheme.outline;
+    if (_active[camera.cameraId] == true) return scheme.primary;
+    final state = _states[camera.cameraId];
+    if (state == 'UNAVAILABLE' || state == 'INTERRUPTED') return scheme.error;
+    return scheme.onSurfaceVariant;
+  }
+
+  Widget _stateBadge(CameraHomeEntry camera) {
+    final color = _stateColor(context, camera);
+    final state = _states[camera.cameraId] ?? 'Loading';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(100),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            _active[camera.cameraId] == true
+                ? Icons.fiber_manual_record
+                : Icons.circle_outlined,
+            size: 12,
+            color: color,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            'Recorder: $state',
+            style: Theme.of(
+              context,
+            ).textTheme.labelMedium?.copyWith(color: color),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _cameraActions(CameraHomeEntry camera) => Wrap(
     spacing: 4,
     children: [
       TextButton(
         onPressed: camera.enabled && !_recordingActive
-            ? () => _openLive(camera) : null,
+            ? () => _openLive(camera)
+            : null,
         child: const Text('Live'),
       ),
       TextButton(
-        onPressed: () => _openPage(CameraRecordingsScreen(
-            cameraId: camera.cameraId, cameraName: camera.name)),
+        onPressed: () => _openPage(
+          CameraRecordingsScreen(
+            cameraId: camera.cameraId,
+            cameraName: camera.name,
+          ),
+        ),
         child: const Text('Recordings'),
       ),
       TextButton(
-        onPressed: () => _openPage(CameraSnapshotsScreen(
-            cameraId: camera.cameraId, cameraName: camera.name)),
+        onPressed: () => _openPage(
+          CameraSnapshotsScreen(
+            cameraId: camera.cameraId,
+            cameraName: camera.name,
+          ),
+        ),
         child: const Text('Images'),
       ),
       TextButton(
-        onPressed: () => _openPage(CameraRecordingSettingsScreen(
-            cameraId: camera.cameraId, cameraName: camera.name)),
+        onPressed: () => _openPage(
+          CameraRecordingSettingsScreen(
+            cameraId: camera.cameraId,
+            cameraName: camera.name,
+          ),
+        ),
         child: const Text('Settings'),
       ),
       TextButton(
-        onPressed: () => _openPage(CameraSetupScreen(
-            cameraId: camera.cameraId, cameraName: camera.name,
-            enabled: camera.enabled)),
+        onPressed: () => _openPage(
+          CameraSetupScreen(
+            cameraId: camera.cameraId,
+            cameraName: camera.name,
+            enabled: camera.enabled,
+          ),
+        ),
         child: const Text('Setup'),
       ),
       if (_active[camera.cameraId] == true)
-        TextButton(onPressed: () => _record(camera, false),
-            child: const Text('Stop'))
+        TextButton(
+          onPressed: () => _record(camera, false),
+          child: const Text('Stop'),
+        )
       else
         TextButton(
-          onPressed: camera.enabled && !_recordingActive &&
-              camera.mode == 'CONTINUOUS' &&
-              (camera.videoEnabled ||
-                  (camera.imageEnabled && camera.imageInterval != null))
-              ? () => _record(camera, true) : null,
+          onPressed:
+              camera.enabled &&
+                  !_recordingActive &&
+                  camera.mode == 'CONTINUOUS' &&
+                  (camera.videoEnabled ||
+                      (camera.imageEnabled && camera.imageInterval != null))
+              ? () => _record(camera, true)
+              : null,
           child: const Text('Start'),
         ),
     ],
   );
 
   Widget _list() => ListView.builder(
-    itemCount: _cameras.length,
+    padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+    itemCount: _cameras.length + 1,
     itemBuilder: (context, index) {
-      final camera = _cameras[index];
-      return Card(
-        key: ValueKey('camera-${camera.cameraId}'),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      if (index == 0) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
+          child: Row(
             children: [
-              Text(camera.name, style: Theme.of(context).textTheme.titleMedium),
-              Text(camera.enabled ? 'Enabled' : 'Disabled'),
-              Text('Capture: ${camera.mode}; '
-                  'Video ${camera.videoEnabled ? 'on' : 'off'}; '
-                  'Images ${camera.imageEnabled ? 'on' : 'off'}'),
-              Text('Recorder: ${_states[camera.cameraId] ?? 'Loading'}'),
-              _cameraActions(camera),
+              Text(
+                'Your cameras',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const Spacer(),
+              Text(
+                '${_cameras.length} saved',
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
             ],
+          ),
+        );
+      }
+      final camera = _cameras[index - 1];
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Card(
+          key: ValueKey('camera-${camera.cameraId}'),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    CircleAvatar(
+                      backgroundColor: Theme.of(
+                        context,
+                      ).colorScheme.primaryContainer,
+                      foregroundColor: Theme.of(
+                        context,
+                      ).colorScheme.onPrimaryContainer,
+                      child: const Icon(Icons.videocam_outlined),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            camera.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          Text(
+                            camera.enabled ? 'Enabled' : 'Disabled',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                _stateBadge(camera),
+                const SizedBox(height: 10),
+                Text(
+                  'Capture: ${camera.mode}  ·  '
+                  'Video ${camera.videoEnabled ? 'on' : 'off'}  ·  '
+                  'Images ${camera.imageEnabled ? 'on' : 'off'}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const Divider(height: 24),
+                _cameraActions(camera),
+              ],
+            ),
           ),
         ),
       );
     },
   );
 
-  Widget _gridActions(CameraHomeEntry camera) => Row(children: [
-    TextButton(
-      onPressed: camera.enabled && !_recordingActive
-          ? () => _openLive(camera) : null,
-      child: const Text('Open live'),
-    ),
-    const Spacer(),
-    PopupMenuButton<String>(
-      tooltip: '${camera.name} actions',
-      onSelected: (action) {
-        switch (action) {
-          case 'recordings':
-            _openPage(CameraRecordingsScreen(
-                cameraId: camera.cameraId, cameraName: camera.name));
-          case 'images':
-            _openPage(CameraSnapshotsScreen(
-                cameraId: camera.cameraId, cameraName: camera.name));
-          case 'settings':
-            _openPage(CameraRecordingSettingsScreen(
-                cameraId: camera.cameraId, cameraName: camera.name));
-          case 'setup':
-            _openPage(CameraSetupScreen(cameraId: camera.cameraId,
-                cameraName: camera.name, enabled: camera.enabled));
-          case 'start':
-            _record(camera, true);
-          case 'stop':
-            _record(camera, false);
-        }
-      },
-      itemBuilder: (_) => [
-        const PopupMenuItem(value: 'recordings', child: Text('Recordings')),
-        const PopupMenuItem(value: 'images', child: Text('Images')),
-        const PopupMenuItem(value: 'settings', child: Text('Settings')),
-        const PopupMenuItem(value: 'setup', child: Text('Setup')),
-        if (_active[camera.cameraId] == true)
-          const PopupMenuItem(value: 'stop', child: Text('Stop'))
-        else if (camera.enabled && !_recordingActive &&
-            camera.mode == 'CONTINUOUS' &&
-            (camera.videoEnabled ||
-                (camera.imageEnabled && camera.imageInterval != null)))
-          const PopupMenuItem(value: 'start', child: Text('Start')),
-      ],
-    ),
-  ]);
+  Widget _gridActions(CameraHomeEntry camera) => Row(
+    children: [
+      TextButton(
+        onPressed: camera.enabled && !_recordingActive
+            ? () => _openLive(camera)
+            : null,
+        child: const Text('Open live'),
+      ),
+      const Spacer(),
+      PopupMenuButton<String>(
+        tooltip: '${camera.name} actions',
+        onSelected: (action) {
+          switch (action) {
+            case 'recordings':
+              _openPage(
+                CameraRecordingsScreen(
+                  cameraId: camera.cameraId,
+                  cameraName: camera.name,
+                ),
+              );
+            case 'images':
+              _openPage(
+                CameraSnapshotsScreen(
+                  cameraId: camera.cameraId,
+                  cameraName: camera.name,
+                ),
+              );
+            case 'settings':
+              _openPage(
+                CameraRecordingSettingsScreen(
+                  cameraId: camera.cameraId,
+                  cameraName: camera.name,
+                ),
+              );
+            case 'setup':
+              _openPage(
+                CameraSetupScreen(
+                  cameraId: camera.cameraId,
+                  cameraName: camera.name,
+                  enabled: camera.enabled,
+                ),
+              );
+            case 'start':
+              _record(camera, true);
+            case 'stop':
+              _record(camera, false);
+          }
+        },
+        itemBuilder: (_) => [
+          const PopupMenuItem(value: 'recordings', child: Text('Recordings')),
+          const PopupMenuItem(value: 'images', child: Text('Images')),
+          const PopupMenuItem(value: 'settings', child: Text('Settings')),
+          const PopupMenuItem(value: 'setup', child: Text('Setup')),
+          if (_active[camera.cameraId] == true)
+            const PopupMenuItem(value: 'stop', child: Text('Stop'))
+          else if (camera.enabled &&
+              !_recordingActive &&
+              camera.mode == 'CONTINUOUS' &&
+              (camera.videoEnabled ||
+                  (camera.imageEnabled && camera.imageInterval != null)))
+            const PopupMenuItem(value: 'start', child: Text('Start')),
+        ],
+      ),
+    ],
+  );
 
-  Widget _grid() => LayoutBuilder(builder: (context, constraints) {
-    final columns = _cameras.length >= 2 && constraints.maxWidth >= 360 ? 2 : 1;
-    return GridView.builder(
-      scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-      itemCount: _cameras.length,
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: columns, childAspectRatio: columns == 1 ? 1.2 : 0.9),
-      itemBuilder: (context, index) {
-        final camera = _cameras[index];
-        final canPreview = index < 2 && camera.enabled && !_recordingActive && _visible;
-        return Card(
-          key: ValueKey('grid-${camera.cameraId}'),
-          child: Column(children: [
-            Expanded(child: canPreview
-                ? AndroidView(
-                    key: ValueKey('live-${camera.cameraId}'),
-                    viewType: 'a_nvr/live_tile',
-                    creationParams: {'cameraId': camera.cameraId},
-                    creationParamsCodec: const StandardMessageCodec(),
-                  )
-                : Center(child: Text(_recordingActive
-                    ? 'Preview paused for recording'
-                    : camera.enabled ? 'Preview paused' : 'Camera disabled'))),
-            Text(camera.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-            Text('Recorder: ${_states[camera.cameraId] ?? 'Loading'}',
-                maxLines: 1, overflow: TextOverflow.ellipsis),
-            _gridActions(camera),
-          ]),
-        );
-      },
-    );
-  });
+  Widget _grid() => LayoutBuilder(
+    builder: (context, constraints) {
+      final columns = _cameras.length >= 2 && constraints.maxWidth >= 360
+          ? 2
+          : 1;
+      return GridView.builder(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+        itemCount: _cameras.length,
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          childAspectRatio: columns == 1 ? 1.2 : 0.9,
+        ),
+        itemBuilder: (context, index) {
+          final camera = _cameras[index];
+          final canPreview =
+              index < 2 && camera.enabled && !_recordingActive && _visible;
+          return Card(
+            key: ValueKey('grid-${camera.cameraId}'),
+            child: Column(
+              children: [
+                Expanded(
+                  child: canPreview
+                      ? AndroidView(
+                          key: ValueKey('live-${camera.cameraId}'),
+                          viewType: 'a_nvr/live_tile',
+                          creationParams: {'cameraId': camera.cameraId},
+                          creationParamsCodec: const StandardMessageCodec(),
+                        )
+                      : Center(
+                          child: Text(
+                            _recordingActive
+                                ? 'Preview paused for recording'
+                                : camera.enabled
+                                ? 'Preview paused'
+                                : 'Camera disabled',
+                          ),
+                        ),
+                ),
+                Text(camera.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(
+                  'Recorder: ${_states[camera.cameraId] ?? 'Loading'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                _gridActions(camera),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
 
   Widget _cameraSelector({required bool images}) => _cameras.isEmpty
       ? const Center(child: Text('No saved cameras. Add a camera to begin.'))
@@ -346,44 +539,74 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
             return ListTile(
               key: ValueKey('selector-${camera.cameraId}'),
               title: Text(camera.name),
-              subtitle: Text('Recorder: ${_states[camera.cameraId] ?? 'Loading'}'),
+              subtitle: Text(
+                'Recorder: ${_states[camera.cameraId] ?? 'Loading'}',
+              ),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => _openPage(images
-                  ? CameraSnapshotsScreen(
-                      cameraId: camera.cameraId, cameraName: camera.name)
-                  : CameraRecordingsScreen(
-                      cameraId: camera.cameraId, cameraName: camera.name)),
+              onTap: () => _openPage(
+                images
+                    ? CameraSnapshotsScreen(
+                        cameraId: camera.cameraId,
+                        cameraName: camera.name,
+                      )
+                    : CameraRecordingsScreen(
+                        cameraId: camera.cameraId,
+                        cameraName: camera.name,
+                      ),
+              ),
             );
           },
         );
 
-  Widget _settings() => ListView(children: [
-    ListTile(
-      title: const Text('Add camera / diagnostics'),
-      onTap: () => _openPage(widget.diagnosticsBuilder(context)),
-    ),
-    for (final camera in _cameras) ...[
+  Widget _settings() => ListView(
+    children: [
       ListTile(
-        title: Text('${camera.name} recording settings'),
-        onTap: () => _openPage(CameraRecordingSettingsScreen(
-            cameraId: camera.cameraId, cameraName: camera.name)),
+        title: const Text('Add camera / diagnostics'),
+        onTap: () => _openPage(widget.diagnosticsBuilder(context)),
       ),
-      ListTile(
-        title: Text('${camera.name} setup'),
-        onTap: () => _openPage(CameraSetupScreen(cameraId: camera.cameraId,
-            cameraName: camera.name, enabled: camera.enabled)),
-      ),
+      for (final camera in _cameras) ...[
+        ListTile(
+          title: Text('${camera.name} recording settings'),
+          onTap: () => _openPage(
+            CameraRecordingSettingsScreen(
+              cameraId: camera.cameraId,
+              cameraName: camera.name,
+            ),
+          ),
+        ),
+        ListTile(
+          title: Text('${camera.name} setup'),
+          onTap: () => _openPage(
+            CameraSetupScreen(
+              cameraId: camera.cameraId,
+              cameraName: camera.name,
+              enabled: camera.enabled,
+            ),
+          ),
+        ),
+      ],
     ],
-  ]);
+  );
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(switch (_tab) {
-      1 => 'Recordings',
-      2 => 'Images',
-      3 => 'Settings',
-      _ => 'A-NVR',
-    })),
+    appBar: AppBar(
+      title: Text(switch (_tab) {
+        1 => 'Recordings',
+        2 => 'Images',
+        3 => 'Settings',
+        _ => 'A-NVR',
+      }),
+      actions: _tab == 0
+          ? [
+              IconButton(
+                tooltip: 'Refresh cameras',
+                onPressed: _reload,
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+            ]
+          : null,
+    ),
     bottomNavigationBar: NavigationBar(
       selectedIndex: _tab,
       onDestinationSelected: (index) {
@@ -396,40 +619,86 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
       },
       destinations: const [
         NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
-        NavigationDestination(icon: Icon(Icons.movie_outlined), label: 'Recordings'),
-        NavigationDestination(icon: Icon(Icons.image_outlined), label: 'Images'),
-        NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Settings'),
+        NavigationDestination(
+          icon: Icon(Icons.movie_outlined),
+          label: 'Recordings',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.image_outlined),
+          label: 'Images',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.settings_outlined),
+          label: 'Settings',
+        ),
       ],
     ),
     body: _loading
         ? const Center(child: CircularProgressIndicator())
         : _tab == 1
-            ? _cameraSelector(images: false)
-            : _tab == 2
-                ? _cameraSelector(images: true)
-                : _tab == 3
-                    ? _settings()
-                    : Column(children: [
-                        SegmentedButton<String>(
-                          segments: const [
-                            ButtonSegment(value: 'HOME_LIST', label: Text('Camera List')),
-                            ButtonSegment(value: 'HOME_GRID', label: Text('Live Grid')),
-                          ],
-                          selected: {_layout},
-                          onSelectionChanged: (value) => _setLayout(value.first),
-                        ),
-                        Row(children: [
-                          TextButton(onPressed: _reload, child: const Text('Refresh')),
-                          TextButton(
-                            onPressed: () => _openPage(widget.diagnosticsBuilder(context)),
-                            child: const Text('Add camera / diagnostics'),
-                          ),
-                        ]),
-                        if (_message.isNotEmpty) Text(_message),
-                        Expanded(child: _cameras.isEmpty
-                            ? const Center(child: Text(
-                                'No saved cameras. Add a camera to begin.'))
-                            : _layout == 'HOME_GRID' ? _grid() : _list()),
-                      ]),
+        ? _cameraSelector(images: false)
+        : _tab == 2
+        ? _cameraSelector(images: true)
+        : _tab == 3
+        ? _settings()
+        : Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(
+                        value: 'HOME_LIST',
+                        label: Text('Camera List'),
+                      ),
+                      ButtonSegment(
+                        value: 'HOME_GRID',
+                        label: Text('Live Grid'),
+                      ),
+                    ],
+                    selected: {_layout},
+                    onSelectionChanged: (value) => _setLayout(value.first),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () =>
+                        _openPage(widget.diagnosticsBuilder(context)),
+                    icon: const Icon(Icons.add_circle_outline),
+                    label: const Text('Add camera / diagnostics'),
+                  ),
+                ),
+              ),
+              if (_message.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 4,
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _message,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: _cameras.isEmpty
+                    ? const Center(
+                        child: Text('No saved cameras. Add a camera to begin.'),
+                      )
+                    : _layout == 'HOME_GRID'
+                    ? _grid()
+                    : _list(),
+              ),
+            ],
+          ),
   );
 }

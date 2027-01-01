@@ -8,6 +8,7 @@ import 'camera_recording_settings_screen.dart';
 import 'camera_setup_screen.dart';
 import 'camera_snapshots_screen.dart';
 import 'camera_home_screen.dart';
+import 'app_theme.dart';
 
 void main() => runApp(const ANvrApp());
 
@@ -17,7 +18,9 @@ class ANvrApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'A-NVR',
-    theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue)),
+    theme: ANvrTheme.light(),
+    darkTheme: ANvrTheme.dark(),
+    themeMode: ThemeMode.system,
     home: CameraHomeScreen(
       diagnosticsBuilder: (_) => const FeasibilityScreen(),
     ),
@@ -60,8 +63,17 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
   String _eventProbeFeedback = '';
   String _standardOnvifFeedback = '';
   String _saveFeedback = '';
-  List<({String cameraId, String name, bool enabled, String mode,
-    bool videoEnabled, bool imageEnabled, int? imageInterval})>
+  List<
+    ({
+      String cameraId,
+      String name,
+      bool enabled,
+      String mode,
+      bool videoEnabled,
+      bool imageEnabled,
+      int? imageInterval,
+    })
+  >
   _savedCameras = [];
   final Map<String, String> _continuousStates = {};
   final Map<String, int> _readySegmentCounts = {};
@@ -109,11 +121,14 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
                     ? row['mode'] as String
                     : 'CONTINUOUS',
                 videoEnabled: row['videoEnabled'] is bool
-                    ? row['videoEnabled'] as bool : true,
+                    ? row['videoEnabled'] as bool
+                    : true,
                 imageEnabled: row['imageEnabled'] is bool
-                    ? row['imageEnabled'] as bool : false,
+                    ? row['imageEnabled'] as bool
+                    : false,
                 imageInterval: row['snapshotIntervalSeconds'] is int
-                    ? row['snapshotIntervalSeconds'] as int : null,
+                    ? row['snapshotIntervalSeconds'] as int
+                    : null,
               ),
             )
             .toList(),
@@ -1216,9 +1231,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             Text(
               'Capture mode: ${switch (camera.mode) {
                 'OFF' => 'Off',
-                'CONTINUOUS' => camera.videoEnabled
-                    ? (camera.imageEnabled ? 'Video and images' : 'Continuous video')
-                    : (camera.imageEnabled ? 'Scheduled images' : 'No output'),
+                'CONTINUOUS' => camera.videoEnabled ? (camera.imageEnabled ? 'Video and images' : 'Continuous video') : (camera.imageEnabled ? 'Scheduled images' : 'No output'),
                 _ => 'Unavailable',
               }}',
             ),
@@ -1244,8 +1257,7 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
             ),
             OutlinedButton(
               onPressed:
-                  camera.enabled &&
-                  !_snapshotPending.contains(camera.cameraId)
+                  camera.enabled && !_snapshotPending.contains(camera.cameraId)
                   ? () => _captureSavedSnapshot(camera.cameraId)
                   : null,
               child: Text('Capture one ${camera.name} image'),
@@ -1265,8 +1277,11 @@ class _FeasibilityScreenState extends State<FeasibilityScreen>
               child: Text('Browse ${camera.name} images'),
             ),
             OutlinedButton(
-              onPressed: camera.enabled && camera.mode == 'CONTINUOUS' &&
-                  (camera.videoEnabled || (camera.imageEnabled && camera.imageInterval != null))
+              onPressed:
+                  camera.enabled &&
+                      camera.mode == 'CONTINUOUS' &&
+                      (camera.videoEnabled ||
+                          (camera.imageEnabled && camera.imageInterval != null))
                   ? () => _startContinuous(camera.cameraId)
                   : null,
               child: Text('Start ${camera.name} capture'),

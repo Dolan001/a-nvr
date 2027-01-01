@@ -596,9 +596,7 @@ void main() {
       180,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.ensureVisible(
-      find.text('Start Imou Ranger 2 capture'),
-    );
+    await tester.ensureVisible(find.text('Start Imou Ranger 2 capture'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Start Imou Ranger 2 capture'));
     await tester.pumpAndSettle();
@@ -779,17 +777,16 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     final startButton = tester.widget<OutlinedButton>(
-      find.widgetWithText(
-        OutlinedButton,
-        'Start Imou Ranger 2 capture',
-      ),
+      find.widgetWithText(OutlinedButton, 'Start Imou Ranger 2 capture'),
     );
     expect(startButton.onPressed, isNull);
     expect(find.text('Capture mode: Off'), findsOneWidget);
     expect(starts, 0);
   });
 
-  testWidgets('image-only camera can start without enabling video', (tester) async {
+  testWidgets('image-only camera can start without enabling video', (
+    tester,
+  ) async {
     const cameraId = '123e4567-e89b-12d3-a456-426614174000';
     Map<dynamic, dynamic>? started;
     messenger.setMockMethodCallHandler(channel, (call) async {
@@ -996,8 +993,10 @@ void main() {
     final thumbnail = tester.widget<AndroidView>(
       find.byKey(const ValueKey('thumbnail-$imageId')),
     );
-    expect(thumbnail.creationParams,
-        {'cameraId': cameraId, 'imageId': imageId});
+    expect(thumbnail.creationParams, {
+      'cameraId': cameraId,
+      'imageId': imageId,
+    });
     await tester.tap(find.byKey(const ValueKey('thumbnail-$imageId')));
     await tester.pumpAndSettle();
     expect(opened, {'cameraId': cameraId, 'imageId': imageId});
@@ -1108,7 +1107,9 @@ void main() {
     expect(pages.last, {'cameraId': cameraId, 'limit': 50});
   });
 
-  testWidgets('image source filter stays scoped and clears its cursor', (tester) async {
+  testWidgets('image source filter stays scoped and clears its cursor', (
+    tester,
+  ) async {
     const cameraId = '123e4567-e89b-12d3-a456-426614174000';
     final pages = <Map<dynamic, dynamic>>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
@@ -1118,9 +1119,11 @@ void main() {
       }
       return null;
     });
-    await tester.pumpWidget(const MaterialApp(
-      home: CameraSnapshotsScreen(cameraId: cameraId, cameraName: 'Imou'),
-    ));
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CameraSnapshotsScreen(cameraId: cameraId, cameraName: 'Imou'),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('All image sources'));
     await tester.pumpAndSettle();
@@ -1998,15 +2001,23 @@ void main() {
     expect(field.controller?.text, isEmpty);
   });
 
-  testWidgets('Home defaults to a camera list with no live decoder', (tester) async {
+  testWidgets('Home defaults to a camera list with no live decoder', (
+    tester,
+  ) async {
     const cameraId = '123e4567-e89b-12d3-a456-426614174000';
     Map<dynamic, dynamic>? started;
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'getHomeLayout') return 'HOME_LIST';
       if (call.method == 'listSavedCameras') {
         return <Map<String, Object?>>[
-          {'cameraId': cameraId, 'name': 'Imou Ranger 2', 'enabled': true,
-            'mode': 'CONTINUOUS', 'videoEnabled': true, 'imageEnabled': false},
+          {
+            'cameraId': cameraId,
+            'name': 'Imou Ranger 2',
+            'enabled': true,
+            'mode': 'CONTINUOUS',
+            'videoEnabled': true,
+            'imageEnabled': false,
+          },
         ];
       }
       if (call.method == 'getContinuousStatus') {
@@ -2021,11 +2032,32 @@ void main() {
     await tester.pumpWidget(const ANvrApp());
     await tester.pumpAndSettle();
     expect(find.text('Imou Ranger 2'), findsOneWidget);
+    expect(find.text('Your cameras'), findsOneWidget);
     expect(find.text('Recorder: STOPPED'), findsOneWidget);
     expect(find.byType(AndroidView), findsNothing);
     await tester.tap(find.text('Start'));
     await tester.pumpAndSettle();
     expect(started, {'cameraId': cameraId});
+  });
+
+  testWidgets('A-NVR follows device brightness with accessible status text', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getHomeLayout') return 'HOME_LIST';
+      if (call.method == 'listSavedCameras') return <Object>[];
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.themeMode, ThemeMode.system);
+    expect(app.theme?.brightness, Brightness.light);
+    expect(app.darkTheme?.brightness, Brightness.dark);
+    expect(
+      find.text('No saved cameras. Add a camera to begin.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Home layout selection is saved and restored', (tester) async {
@@ -2047,11 +2079,17 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(const ANvrApp());
     await tester.pumpAndSettle();
-    expect(tester.widget<SegmentedButton<String>>(
-      find.byType(SegmentedButton<String>)).selected, {'HOME_GRID'});
+    expect(
+      tester
+          .widget<SegmentedButton<String>>(find.byType(SegmentedButton<String>))
+          .selected,
+      {'HOME_GRID'},
+    );
   });
 
-  testWidgets('Home grid pauses previews while the recorder is active', (tester) async {
+  testWidgets('Home grid pauses previews while the recorder is active', (
+    tester,
+  ) async {
     const cameraId = '123e4567-e89b-12d3-a456-426614174000';
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'getHomeLayout') return 'HOME_GRID';
@@ -2071,7 +2109,9 @@ void main() {
     expect(find.byType(AndroidView), findsNothing);
   });
 
-  testWidgets('media tabs choose a camera before querying its library', (tester) async {
+  testWidgets('media tabs choose a camera before querying its library', (
+    tester,
+  ) async {
     const cameraId = '123e4567-e89b-12d3-a456-426614174000';
     Map<dynamic, dynamic>? videoRequest;
     Map<dynamic, dynamic>? imageRequest;
