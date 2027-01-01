@@ -708,22 +708,28 @@ class RetentionInstrumentation : Instrumentation() {
             }
             check(HomeLiveTile.firstFrameCameraId == cameraId)
             result.putString("homeExpandStage", "FIRST_FRAME")
-            HomeLiveTile.firstFrameCameraId = null
             clickAccessible("Expand Imou Ranger 2 live tile")
             result.putString("homeExpandStage", "EXPANDED")
+            checkRenderedHomeTile(cameraId)
             clickAccessible("Show all cameras")
             result.putString("homeExpandStage", "RESTORED")
-            for (attempt in 0 until 450) {
-                if (HomeLiveTile.firstFrameCameraId == cameraId) break
-                Thread.sleep(100)
-            }
-            check(HomeLiveTile.firstFrameCameraId == cameraId)
+            checkRenderedHomeTile(cameraId)
             check(ContinuousRecordingService.activeCameraId.get() == null)
             result.putString("homeExpandStage", "RESTORED_FRAME")
         } finally {
             runOnMainSync { home.finish() }
             check(preferences.edit().putString("layout", previous).commit())
         }
+    }
+
+    private fun checkRenderedHomeTile(cameraId: String) {
+        for (attempt in 0 until 200) {
+            var rendered = 0
+            runOnMainSync { rendered = HomeLiveTileRegistry.renderedPlayersFor(cameraId) }
+            if (rendered == 1) return
+            Thread.sleep(100)
+        }
+        error("HOME_TILE_FRAME_NOT_RENDERED")
     }
 
     private fun checkHomeGridRecorderImou(result: Bundle) {

@@ -56,6 +56,9 @@ internal object HomeLiveTileRegistry {
     }
 
     fun activePlayers(): Int = tiles.count { it.hasPlayer() }
+
+    fun renderedPlayersFor(cameraId: String): Int =
+        tiles.count { it.hasRenderedFrame(cameraId) }
 }
 
 internal class HomeLiveTileFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
@@ -101,6 +104,9 @@ internal class HomeLiveTile(private val context: Context,
     override fun getView(): View = container
 
     fun hasPlayer(): Boolean = player != null
+
+    fun hasRenderedFrame(expectedCameraId: String): Boolean =
+        cameraId == expectedCameraId && player != null && firstFrame
 
     override fun dispose() {
         disposed = true
