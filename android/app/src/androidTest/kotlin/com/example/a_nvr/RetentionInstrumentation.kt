@@ -28,6 +28,7 @@ class RetentionInstrumentation : Instrumentation() {
     private var verifySavedImouLive = false
     private var verifyImouLocalPorts = false
     private var verifyOfflineImouPlayback = false
+    private var verifyImouPlaybackSeek = false
     private var verifyRealImouSnapshot = false
     private var verifyExistingImouSnapshot = false
     private var verifyActiveImouSnapshot = false
@@ -50,6 +51,7 @@ class RetentionInstrumentation : Instrumentation() {
         verifySavedImouLive = arguments?.getString("verifySavedImouLive") == "true"
         verifyImouLocalPorts = arguments?.getString("verifyImouLocalPorts") == "true"
         verifyOfflineImouPlayback = arguments?.getString("verifyOfflineImouPlayback") == "true"
+        verifyImouPlaybackSeek = arguments?.getString("verifyImouPlaybackSeek") == "true"
         verifyRealImouSnapshot = arguments?.getString("verifyRealImouSnapshot") == "true"
         verifyExistingImouSnapshot = arguments?.getString("verifyExistingImouSnapshot") == "true"
         verifyActiveImouSnapshot = arguments?.getString("verifyActiveImouSnapshot") == "true"
@@ -120,6 +122,15 @@ class RetentionInstrumentation : Instrumentation() {
         } else true
         if (verifyOfflineImouPlayback) result.putString("offlinePlayback",
             if (offlinePassed) "PASS" else "FAIL")
+        val seekPassed = if (verifyImouPlaybackSeek) try {
+            checkImouPlaybackSeek(result)
+            true
+        } catch (failure: Throwable) {
+            result.putString("seekFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyImouPlaybackSeek) result.putString("playbackSeek",
+            if (seekPassed) "PASS" else "FAIL")
         val imagePassed = if (verifyRealImouSnapshot || verifyExistingImouSnapshot) try {
             checkRealImouSnapshot(result, verifyExistingImouSnapshot)
             true
@@ -244,6 +255,7 @@ class RetentionInstrumentation : Instrumentation() {
         if (verifyImouThumbnailGallery) result.putString("gallery",
             if (galleryPassed) "PASS" else "FAIL")
         finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed &&
+                seekPassed &&
                 imagePassed && activeImagePassed && stoppedImagePassed && intervalPassed &&
                 imageOnlyPassed && videoOnlyPassed && gridPassed && gridRecorderPassed &&
                 thumbnailPassed && galleryPassed && concurrentHomePassed && expandPassed &&
@@ -1030,6 +1042,81 @@ class RetentionInstrumentation : Instrumentation() {
             if (!started) throw OfflineCheckFailure("PLAYBACK_NOT_STARTED")
             if (!controlsChecked) throw OfflineCheckFailure("CONTROLS_NOT_CHECKED")
             if (!completed) throw OfflineCheckFailure("PLAYBACK_NOT_COMPLETED")
+        } finally {
+            runOnMainSync { activity.finish() }
+        }
+    }
+
+    private fun checkImouPlaybackSeek(result: Bundle) {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val database = ANvrDatabase.get(targetContext)
+        val cameraId = database.cameras().list()
+            .single { it.name == "Imou Ranger 2" }.id
+        val clip = database.recorder().readySegmentsPage(cameraId, null, null, 100)
+            .firstOrNull { it.durationMs != null && it.durationMs in 25_000L..40_000L }
+            ?: error("NO_SUITABLE_CLIP")
+        val activity = startActivitySync(Intent(targetContext,
+            ContinuousPlaybackActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(ContinuousPlaybackActivity.CAMERA_ID, cameraId)
+            .putExtra(ContinuousPlaybackActivity.SEGMENT_ID, clip.id))
+        try {
+            runOnMainSync { activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            result.putString("seekStage", "PLAYER_OPEN")
+            var started = false
+            for (attempt in 0 until 120) {
+                val state = playbackState(activity)
+                if (state == "Playback started") { started = true; break }
+                if (state in setOf("Playback failed", "Recording unavailable")) break
+                Thread.sleep(100)
+            }
+            check(started)
+            result.putString("seekStage", "PLAYING")
+            val coords = IntArray(4)
+            var maximum = 0
+            runOnMainSync {
+                val layout = activity.findViewById<ViewGroup>(android.R.id.content)
+                    .getChildAt(0) as LinearLayout
+                val bar = layout.getChildAt(4) as SeekBar
+                check(bar.isEnabled && bar.max >= 25_000)
+                val origin = IntArray(2)
+                bar.getLocationOnScreen(origin)
+                coords[0] = origin[0] + bar.paddingLeft + 4
+                coords[1] = origin[1] + bar.height / 2
+                coords[2] = origin[0] + (bar.width * 7 / 10)
+                coords[3] = coords[1]
+                maximum = bar.max
+            }
+            uiAutomation.executeShellCommand("input swipe ${coords[0]} ${coords[1]} " +
+                "${coords[2]} ${coords[3]} 350").close()
+            result.putString("seekStage", "GESTURE_SENT")
+            var seekCompleted = false
+            for (attempt in 0 until 150) {
+                if (playbackState(activity) == "Seek completed") {
+                    seekCompleted = true
+                    break
+                }
+                Thread.sleep(100)
+            }
+            check(seekCompleted)
+            result.putString("seekStage", "SEEK_COMPLETED")
+            var position = 0
+            runOnMainSync {
+                val layout = activity.findViewById<ViewGroup>(android.R.id.content)
+                    .getChildAt(0) as LinearLayout
+                position = (layout.getChildAt(4) as SeekBar).progress
+            }
+            check(position >= maximum / 2)
+            var completed = false
+            for (attempt in 0 until 300) {
+                if (playbackState(activity) == "Playback completed") {
+                    completed = true
+                    break
+                }
+                Thread.sleep(100)
+            }
+            check(completed)
+            result.putString("seekStage", "PLAYBACK_COMPLETED")
         } finally {
             runOnMainSync { activity.finish() }
         }

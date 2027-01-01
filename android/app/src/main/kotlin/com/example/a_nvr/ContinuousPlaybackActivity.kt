@@ -83,7 +83,10 @@ class ContinuousPlaybackActivity : Activity() {
             override fun onStopTrackingTouch(bar: SeekBar) {
                 val media = player ?: return
                 if (!prepared) return
-                try { media.seekTo(bar.progress) }
+                try {
+                    status.text = "Seeking…"
+                    media.seekTo(bar.progress)
+                }
                 catch (_: Exception) { status.text = "Seek failed" }
             }
         })
@@ -145,6 +148,9 @@ class ContinuousPlaybackActivity : Activity() {
                 status.text = "Playback completed"
                 pauseResume.text = "Resume"
                 stopProgress()
+            }
+            media.setOnSeekCompleteListener {
+                status.text = "Seek completed"
             }
             media.setOnErrorListener { _, _, _ ->
                 stopProgress()
