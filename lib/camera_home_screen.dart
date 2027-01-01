@@ -17,7 +17,7 @@ typedef CameraHomeEntry = ({
   int? imageInterval,
 });
 
-/// Camera list is the default Home. Grid creates native players only while visible.
+/// Home opens on live tiles; List remains a static, saved user choice.
 class CameraHomeScreen extends StatefulWidget {
   const CameraHomeScreen({
     super.key,
@@ -42,7 +42,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
   final Map<String, bool> _active = {};
   final Map<String, int> _verifiedClips = {};
   final Map<String, int> _reconnectGaps = {};
-  String _layout = 'HOME_LIST';
+  String _layout = 'HOME_GRID';
   String _message = '';
   bool _loading = true;
   bool _statusPending = true;
@@ -50,6 +50,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
   bool _visible = true;
   int _tab = 0;
   int _generation = 0;
+  int _layoutGeneration = 0;
 
   @override
   void initState() {
@@ -74,25 +75,29 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
   }
 
   Future<void> _loadLayout() async {
+    final generation = _layoutGeneration;
     try {
       final layout = await _channel.invokeMethod<String>('getHomeLayout');
-      if (!mounted) return;
+      if (!mounted || generation != _layoutGeneration) return;
       setState(
-        () => _layout = layout == 'HOME_GRID' ? 'HOME_GRID' : 'HOME_LIST',
+        () => _layout = layout == 'HOME_LIST' ? 'HOME_LIST' : 'HOME_GRID',
       );
     } catch (_) {
-      // The safe first-launch choice remains List.
+      // The owner-selected first-launch choice remains Live Grid.
     }
   }
 
   Future<void> _setLayout(String layout) async {
     if (layout == _layout) return;
+    final generation = ++_layoutGeneration;
     try {
       await _channel.invokeMethod<String>('setHomeLayout', {'layout': layout});
-      if (!mounted) return;
+      if (!mounted || generation != _layoutGeneration) return;
       setState(() => _layout = layout);
     } catch (_) {
-      if (mounted) setState(() => _message = 'Home layout could not be saved.');
+      if (mounted && generation == _layoutGeneration) {
+        setState(() => _message = 'Home layout could not be saved.');
+      }
     }
   }
 
@@ -726,12 +731,12 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
                   child: SegmentedButton<String>(
                     segments: const [
                       ButtonSegment(
-                        value: 'HOME_LIST',
-                        label: Text('Camera List'),
-                      ),
-                      ButtonSegment(
                         value: 'HOME_GRID',
                         label: Text('Live Grid'),
+                      ),
+                      ButtonSegment(
+                        value: 'HOME_LIST',
+                        label: Text('Camera List'),
                       ),
                     ],
                     selected: {_layout},

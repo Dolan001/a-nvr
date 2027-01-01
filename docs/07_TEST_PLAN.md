@@ -113,7 +113,7 @@ All tests NOT RUN at planning baseline. Record actual media and device evidence,
 | BG-10 | Explicit notification Stop, Task Manager Stop and force-stop separately; no unauthorized restart, release resources where callback possible, reconcile next launch. |
 | BG-11 | Inject camera loss, service process death (not force-stop), storage pause; accurate gap and recovery only as permitted; never duplicate sessions. |
 | BG-12 | 72h stable-power/LAN release soak including UI closed and locked, mixed mode and thermal/power measurements; report real media and event coverage. |
-| UI-01 | Profile cold/warm dashboard startup against PERF-01; verify no default RTSP preview session. |
+| UI-01 | Profile cold/warm dashboard startup against PERF-01 with default visible Live Grid; measure usable Home and first-frame time separately. Verify zero preview sessions when Home is hidden, locked or switched to List. |
 | UI-02 | Profile scroll/navigation with 10k fixture entries, bounded paging/cache and PERF-02. |
 | UI-03 | Release PSS budget and 24h/72h leak trend PERF-03/04; repeated preview attach/detach. |
 | UI-04 | Ordinary status <=1 Hz, prompt critical state; no UI updates when detached; reopen authoritative snapshot; PERF-05. |
@@ -123,7 +123,7 @@ Phase 0 feasibility: BG-03/04/05/07 with actual hardware as available (short pre
 ## v1.6 UI and isolation gates (P0)
 | ID | Acceptance test |
 |---|---|
-| UI-06 | Fresh install opens List with no live sessions; switch to Grid, verify actual two supported live streams, correct labels and persisted choice after restart. |
+| UI-06 | Fresh install and migrated older install open visible Live Grid; verify supported live streams and correct camera labels. Switch to Camera List and verify zero live decoders, then restart and confirm List persists. |
 | UI-07 | Grid/List switch 20 times; navigate to library/settings, background, lock and swipe; verify preview teardown and uninterrupted recording/quiet-event monitoring, same worker/session IDs. |
 | UI-08 | Simulate unavailable substream, session/decoder cap and thermal pressure; truthful per-tile placeholder, bounded retries, recording unaffected; verify main fallback only if admitted. |
 | UI-09 | Tap tile fullscreen, back, scroll/page with more than two fixtures; no hidden players, duplicate decoder leases or cross-camera frames; muted by default. |

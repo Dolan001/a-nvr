@@ -2001,7 +2001,7 @@ void main() {
     expect(field.controller?.text, isEmpty);
   });
 
-  testWidgets('Home defaults to a camera list with no live decoder', (
+  testWidgets('Camera List choice creates no live decoder', (
     tester,
   ) async {
     const cameraId = '123e4567-e89b-12d3-a456-426614174000';
@@ -2045,6 +2045,45 @@ void main() {
     await tester.tap(find.text('Start'));
     await tester.pumpAndSettle();
     expect(started, {'cameraId': cameraId});
+  });
+
+  testWidgets('Home defaults to visible Live Grid and List stays selectable', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    String? layout;
+    var recorderCalls = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getHomeLayout') return layout;
+      if (call.method == 'setHomeLayout') {
+        layout = (call.arguments as Map)['layout'] as String;
+        return layout;
+      }
+      if (call.method == 'listSavedCameras') {
+        return <Map<String, Object?>>[
+          {'cameraId': cameraId, 'name': 'Imou Ranger 2', 'enabled': true},
+        ];
+      }
+      if (call.method == 'getContinuousStatus') {
+        return {'state': 'STOPPED', 'active': false};
+      }
+      if (call.method == 'startContinuousRecording' ||
+          call.method == 'stopContinuousRecording') {
+        recorderCalls++;
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    expect(tester.widget<SegmentedButton<String>>(
+        find.byType(SegmentedButton<String>)).selected, {'HOME_GRID'});
+    expect(find.byType(AndroidView), findsOneWidget);
+    await tester.tap(find.text('Camera List'));
+    await tester.pumpAndSettle();
+    expect(layout, 'HOME_LIST');
+    expect(find.byType(AndroidView), findsNothing);
+    expect(find.text('Your cameras'), findsOneWidget);
+    expect(recorderCalls, 0);
   });
 
   testWidgets('A-NVR follows device brightness with accessible status text', (
@@ -2166,7 +2205,7 @@ void main() {
   });
 
   testWidgets('Home layout selection is saved and restored', (tester) async {
-    var layout = 'HOME_LIST';
+    var layout = 'HOME_GRID';
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'getHomeLayout') return layout;
       if (call.method == 'setHomeLayout') {
@@ -2178,9 +2217,9 @@ void main() {
     });
     await tester.pumpWidget(const ANvrApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Live Grid'));
+    await tester.tap(find.text('Camera List'));
     await tester.pumpAndSettle();
-    expect(layout, 'HOME_GRID');
+    expect(layout, 'HOME_LIST');
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(const ANvrApp());
     await tester.pumpAndSettle();
@@ -2188,8 +2227,33 @@ void main() {
       tester
           .widget<SegmentedButton<String>>(find.byType(SegmentedButton<String>))
           .selected,
-      {'HOME_GRID'},
+      {'HOME_LIST'},
     );
+  });
+
+  testWidgets('late startup layout read cannot replace a new List choice', (
+    tester,
+  ) async {
+    final oldRead = Completer<String>();
+    String? saved;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getHomeLayout') return oldRead.future;
+      if (call.method == 'setHomeLayout') {
+        saved = (call.arguments as Map)['layout'] as String;
+        return saved;
+      }
+      if (call.method == 'listSavedCameras') return <Object>[];
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pump();
+    await tester.tap(find.text('Camera List'));
+    await tester.pumpAndSettle();
+    expect(saved, 'HOME_LIST');
+    oldRead.complete('HOME_GRID');
+    await tester.pumpAndSettle();
+    expect(tester.widget<SegmentedButton<String>>(
+        find.byType(SegmentedButton<String>)).selected, {'HOME_LIST'});
   });
 
   testWidgets('Home grid pauses previews while the recorder is active', (

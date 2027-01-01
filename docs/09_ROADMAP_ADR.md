@@ -75,3 +75,6 @@ transition are proven; do not infer events from RTSP or OmniNVR notifications.
 Meari and dual-camera gates stay BLOCKED/NOT RUN until the owner resumes them.
 The owner deferred 24h/72h and large real-storage testing to later; those tests
 remain NOT RUN and no production reliability claim follows from short runs.
+
+## ADR-027 — Live Grid is the Home default (1 January 2027)
+The owner directed live camera video on Home with Camera List as an option. This supersedes the list-default portions of ADR-022/023, FR-38/40 and the matching UX/performance test descriptions. A one-time private Home preference migration selects HOME_GRID for existing installs; subsequent List/Grid choices remain saved. Only foreground-visible, unlocked Home may hold up to two admitted preview players. List, other tabs, lock, navigation and background release them. Native recorder state is checked before tile admission and recording always has priority. Opening Home does not start recording. PERF-01's numeric startup target and PERF-07's grid/resource gates remain unchanged and require fresh profile/release evidence for the new default. No event, camera compatibility or background gate is waived.

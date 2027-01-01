@@ -600,6 +600,24 @@ class RetentionInstrumentation : Instrumentation() {
                 Thread.sleep(100)
             }
             check(HomeLiveTile.firstFrameCameraId == cameraId)
+            clickAccessible("Camera List")
+            for (attempt in 0 until 100) {
+                var active = -1
+                runOnMainSync { active = HomeLiveTileRegistry.activePlayers() }
+                if (active == 0) break
+                Thread.sleep(100)
+            }
+            var listPlayers = -1
+            runOnMainSync { listPlayers = HomeLiveTileRegistry.activePlayers() }
+            check(listPlayers == 0)
+            check(preferences.getString("layout", null) == "HOME_LIST")
+            HomeLiveTile.firstFrameCameraId = null
+            clickAccessible("Live Grid")
+            for (attempt in 0 until 450) {
+                if (HomeLiveTile.firstFrameCameraId == cameraId) break
+                Thread.sleep(100)
+            }
+            check(HomeLiveTile.firstFrameCameraId == cameraId)
             uiAutomation.executeShellCommand("input keyevent 223").close()
             var stopped = false
             for (attempt in 0 until 100) {

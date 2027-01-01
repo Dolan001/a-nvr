@@ -97,7 +97,7 @@ P0 gate: FR-30/33/34 and NET-01,05–12,17 in docs/07 (plus earlier OFF/EV/MC an
 ## v1.5 P0 requirements (supersede weaker NFR-06/08 wording)
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
-| FR-38 | P0 | Lightweight UI; default static camera list, user-selected foreground live grid, paged camera-scoped media library | UI-01–05 and PERF-01/02/03/06; all existing P0 controls preserved |
+| FR-38 | P0 | Lightweight UI; foreground-only Home live grid by default, static Camera List option, paged camera-scoped media library | UI-01–05 and PERF-01/02/03/06; all existing P0 controls preserved; ADR-027 overrides the earlier list default |
 | FR-39 | P0 | Both continuous and camera-event capture (video/JPEG) independent of UI, including lock and recents swipe | BG-01–12; real media across transitions, no duplicate workers; explicit OS Stop honored |
 | NFR-11 | P0 | Measured bounded resource use, no unexplained stable-network coverage loss | PERF-01–06 and 24h/72h gates in docs/16; exceptions require owner-approved evidence-backed ADR |
 Targets are proposed, not tested. No change to network priorities or capability gates.
@@ -105,6 +105,6 @@ Targets are proposed, not tested. No change to network priorities or capability 
 ## v1.6 mandatory Home and library requirements
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
-| FR-40 | P0 | Home has user-selectable Camera List and Live Grid, saved locally; default List; foreground grid displays supported live camera streams; no preview affects recording | UI-06–09, UI-13, PERF-07 |
+| FR-40 | P0 | Home has user-selectable Live Grid and Camera List, saved locally; default Live Grid; foreground grid displays supported live camera streams; no preview affects recording | UI-06–09, UI-13, PERF-07 |
 | FR-41 | P0 | Separate video, snapshot and event libraries per camera; camera selector before media, visible camera name, no mixed media views; camera-scoped filters/actions and offline browsing | UI-10–12, existing OFF-05 |
 Both modes preserve per-camera recording controls and truthful native status. Grid resource limits are capability-gated, not permission to omit grid UI. See docs/17. No changes to recording modes, network priorities or background requirements.

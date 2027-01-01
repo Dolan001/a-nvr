@@ -14,6 +14,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        private val homeLayoutLock = Any()
+    }
     private val discovering = AtomicBoolean(false)
     private val probing = AtomicBoolean(false)
     private val endpointProbing = AtomicBoolean(false)
@@ -85,11 +88,18 @@ class MainActivity : FlutterActivity() {
                     "getHomeLayout" -> {
                         Thread({
                             val saved = try {
-                                getSharedPreferences("home_layout", MODE_PRIVATE)
-                                    .getString("layout", "HOME_LIST")
-                            } catch (_: Exception) { "HOME_LIST" }
+                                synchronized(homeLayoutLock) {
+                                    val preferences = getSharedPreferences("home_layout", MODE_PRIVATE)
+                                    if (!preferences.getBoolean("live_home_v2", false)) {
+                                        if (!preferences.edit().putString("layout", "HOME_GRID")
+                                                .putBoolean("live_home_v2", true).commit())
+                                            throw IllegalStateException("Home layout migration failed")
+                                    }
+                                    preferences.getString("layout", "HOME_GRID")
+                                }
+                            } catch (_: Exception) { "HOME_GRID" }
                             runOnUiThread { result.success(
-                                if (saved == "HOME_GRID") "HOME_GRID" else "HOME_LIST") }
+                                if (saved == "HOME_LIST") "HOME_LIST" else "HOME_GRID") }
                         }, "a-nvr-home-layout-read").start()
                     }
                     "setHomeLayout" -> {
@@ -99,8 +109,11 @@ class MainActivity : FlutterActivity() {
                         } else {
                             Thread({
                                 val saved = try {
-                                    getSharedPreferences("home_layout", MODE_PRIVATE)
-                                        .edit().putString("layout", layout).commit()
+                                    synchronized(homeLayoutLock) {
+                                        getSharedPreferences("home_layout", MODE_PRIVATE)
+                                            .edit().putString("layout", layout)
+                                            .putBoolean("live_home_v2", true).commit()
+                                    }
                                 } catch (_: Exception) { false }
                                 runOnUiThread {
                                     if (saved) result.success(layout)
