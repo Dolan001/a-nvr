@@ -2185,6 +2185,48 @@ void main() {
     expect(recorderCalls, 0);
   });
 
+  testWidgets('Home expands one live tile without touching the recorder', (
+    tester,
+  ) async {
+    var recorderCalls = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getHomeLayout') return 'HOME_GRID';
+      if (call.method == 'listSavedCameras') {
+        return <Map<String, Object?>>[
+          {
+            'cameraId': '123e4567-e89b-12d3-a456-426614174000',
+            'name': 'Camera A',
+            'enabled': true,
+          },
+          {
+            'cameraId': '123e4567-e89b-12d3-a456-426614174001',
+            'name': 'Camera B',
+            'enabled': true,
+          },
+        ];
+      }
+      if (call.method == 'getContinuousStatus') {
+        return {'state': 'STOPPED', 'active': false};
+      }
+      if (call.method == 'startContinuousRecording' ||
+          call.method == 'stopContinuousRecording') {
+        recorderCalls++;
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    expect(find.byType(AndroidView), findsNWidgets(2));
+    await tester.tap(find.byTooltip('Expand Camera A live tile'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AndroidView), findsOneWidget);
+    expect(find.text('Camera B'), findsNothing);
+    await tester.tap(find.byTooltip('Show all cameras'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AndroidView), findsNWidgets(2));
+    expect(recorderCalls, 0);
+  });
+
   testWidgets('A-NVR follows device brightness with accessible status text', (
     tester,
   ) async {

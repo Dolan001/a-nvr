@@ -17,6 +17,8 @@ Imou continuous foundation implementation is in progress by explicit owner direc
 
 ## Live Grid Home default — 1 January 2027
 
+Home now offers an accessible Expand/Show all control on each camera tile. Expanding keeps one camera-scoped tile in the visible grid and bounds card height to the available Home viewport; returning shows the grid again. A layout change still makes no recorder Start/Stop call. `flutter test test/widget_test.dart --reporter compact` passed 60/60, `flutter analyze`, `git diff --check` and offline JDK 17 `:app:assembleDebug` exited 0; the APK installed over the S10e app with saved data. The widget check covers two tiles, expansion to one, restoration and zero recorder commands. Real Imou visual expansion is NOT RUN while the owner reports that camera offline; dual-camera physical layout and profile performance remain BLOCKED/NOT RUN.
+
 ### Separate Imou preview during continuous recording
 
 Room v12 stores a camera-scoped preview path as a candidate, bound to the saved connection version. Camera setup can save a different RTSP path and launch a visible verification while that camera's native recorder runs. Verification requires an actual preview frame and a newly verified video segment in the same recorder session; only then may the foreground Home grid use the separate stream. Connection edits invalidate the proof. The setup bridge returns only saved/verification state, not the stored preview path; returning from the visible check refreshes that state without replacing typed edits. Without proof, Home continues to pause preview for recording. Recorder Start, Stop and segment writing remain service-owned.

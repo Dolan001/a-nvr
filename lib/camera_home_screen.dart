@@ -44,6 +44,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
   final Map<String, int> _verifiedClips = {};
   final Map<String, int> _reconnectGaps = {};
   String _layout = 'HOME_GRID';
+  String? _expandedCameraId;
   String _message = '';
   bool _loading = true;
   bool _statusPending = true;
@@ -94,7 +95,10 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
     try {
       await _channel.invokeMethod<String>('setHomeLayout', {'layout': layout});
       if (!mounted || generation != _layoutGeneration) return;
-      setState(() => _layout = layout);
+      setState(() {
+        _layout = layout;
+        if (layout == 'HOME_LIST') _expandedCameraId = null;
+      });
     } catch (_) {
       if (mounted && generation == _layoutGeneration) {
         setState(() => _message = 'Home layout could not be saved.');
@@ -144,6 +148,9 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
           .toList();
       setState(() {
         _cameras = cameras;
+        if (!cameras.any((camera) => camera.cameraId == _expandedCameraId)) {
+          _expandedCameraId = null;
+        }
         _loading = false;
       });
       await Future.wait(
@@ -541,18 +548,25 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
 
   Widget _grid() => LayoutBuilder(
     builder: (context, constraints) {
-      final columns = _cameras.length >= 2 && constraints.maxWidth >= 360
+      final visibleCameras = _expandedCameraId == null
+          ? _cameras
+          : _cameras
+                .where((camera) => camera.cameraId == _expandedCameraId)
+                .toList();
+      final columns = visibleCameras.length >= 2 && constraints.maxWidth >= 360
           ? 2
           : 1;
       return GridView.builder(
         scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-        itemCount: _cameras.length,
+        itemCount: visibleCameras.length,
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns,
-          childAspectRatio: columns == 1 ? 1.2 : 0.9,
+          mainAxisExtent: constraints.maxHeight.isFinite
+              ? constraints.maxHeight.clamp(280.0, 520.0).toDouble()
+              : 400,
         ),
         itemBuilder: (context, index) {
-          final camera = _cameras[index];
+          final camera = visibleCameras[index];
           final recordingPreview =
               _active[camera.cameraId] == true &&
               {
@@ -590,7 +604,33 @@ class _CameraHomeScreenState extends State<CameraHomeScreen>
                           ),
                         ),
                 ),
-                Text(camera.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        camera.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: _expandedCameraId == camera.cameraId
+                          ? 'Show all cameras'
+                          : 'Expand ${camera.name} live tile',
+                      onPressed: () => setState(
+                        () => _expandedCameraId =
+                            _expandedCameraId == camera.cameraId
+                            ? null
+                            : camera.cameraId,
+                      ),
+                      icon: Icon(
+                        _expandedCameraId == camera.cameraId
+                            ? Icons.fullscreen_exit
+                            : Icons.fullscreen,
+                      ),
+                    ),
+                  ],
+                ),
                 Text(
                   'Recorder: ${_states[camera.cameraId] ?? 'Loading'}',
                   maxLines: 1,
