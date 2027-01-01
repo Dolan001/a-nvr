@@ -8,12 +8,22 @@ Project and Android launcher display name: **A-NVR**. The launcher label is set 
 | 0 | BLOCKED | Owner identified the played Imou view; fresh S10e tests passed bounded capture, route source check, metadata, visual playback, short locked-screen capture and explicit Stop. Long background/event/dual-camera/offline gates remain unverified |
 | 1 | IN PROGRESS | Saved Imou setup and bounded saved-ID capture passed on the S10e; versioned bridge and full setup lifecycle remain open |
 | 2 | IN PROGRESS | Early native continuous service built and installed; owner confirmed STOPPED and playback after both the first run (2 verified segments) and the locked run (17 verified segments). Recovery and retention gates remain open |
-| 3 | IN PROGRESS | Camera-scoped video list and image thumbnail grid, manual and interval Imou JPEGs, image-only capture, and a bounded one-camera Home Live Grid passed device checks; complete export/filtering and dual-camera grid remain open |
+| 3 | IN PROGRESS | Camera-scoped video list and image thumbnail grid, manual/interval provenance, image-only capture, and a bounded one-camera Home Live Grid passed device checks; completed export, remaining library controls and dual-camera grid remain open |
 | 4 | NOT RUN | pending |
 | 5–6 | DEFERRED | optional |
 
 ## Current next action
 Imou continuous foundation implementation is in progress by explicit owner direction (ADR-025), while Phase 0 stays BLOCKED. Keep the private `.mkv.part` files untrusted; fresh clips passed bounded native capture, socket source check, metadata and owner-observed visual playback on the S10e, including 5-minute and 30-minute locked-screen runs, one task-swipe and one no-WAN Wi-Fi capture. Explicit Stop and controlled process-death classification passed; seeking and file repair remain unverified. Imou's bounded live preview and a five-minute main-record/substream-preview overlap passed with owner-observed moving video and playback; using the main stream for both failed with `SHORT_CAPTURE`. Meari local access is deferred by the owner; Meari and dual-camera gates remain BLOCKED. Imou's camera-native event capability remains unknown after HTTP, multicast and selected-camera unicast probes. Manual phone hotspot moved to future development in docs/18_WIFI_ONLY_SCOPE.md and is no longer a P0 gate. The S10e has no SIM or household mobile-data connection, so the mobile-data-on route test needs a different device/service. The one-shot service does not publish completed recordings; no production recording claim is made.
+
+## Imou image capture provenance — 1 January 2027
+
+Room v11 adds a camera-scoped `captureReason` for each image: MANUAL, INTERVAL or UNKNOWN. New explicit one-shot and active-recorder taps save MANUAL; the service-owned interval worker saves INTERVAL. Migration labels legacy one-shot `LIVE_RTSP` images MANUAL but retains older `LIVE_RECORDER` images as UNKNOWN because they may have come from either action. The gallery offers All, Manual, Scheduled and Unknown filters; Room applies reason, camera ID, optional local-day bounds and keyset cursor together. No reason is inferred from motion or RTSP source.
+
+| Check | Status | Evidence / remaining work |
+|---|---|---|
+| Schema, filter and migration | PASS (build/synthetic) | `python3 test/schema_test.py`, offline JDK 17 arm64 `assembleDebug assembleDebugAndroidTest`, `flutter analyze`, and `flutter test --reporter expanded` (50/50) exited 0. Synthetic on-device Room checks verify reason-specific pages, day-bound query and cross-camera isolation. A dedicated old-v10 fixture with both ambiguous source types was NOT RUN. |
+| Fresh real Imou reasons | PASS (bounded S10e) | After installing the v11 build over the saved v10 database, `adb shell am instrument -w -e verifyRealImouSnapshot true -e verifyImageOnlyImou true ...RetentionInstrumentation` returned `realImage=PASS`, `imageOnly=PASS`, `imageOnlyNewImages=2`, `imageOnlyVideoUnchanged=true`, `retention=PASS`, code -1. Instrumentation asserts the new one-shot image is MANUAL and two new service interval images are INTERVAL, validates JPEGs privately, and restores the recorder policy. On the installed gallery, ADB accessibility navigation selected Scheduled images and found two Scheduled rows and zero Unknown rows; no media details were read or exported. |
+| Longer provenance and event-source labels | NOT RUN / BLOCKED | Extended interval load remains excluded for now by owner direction. Imou camera-native events have no verified local feed, so event-origin images are not claimed. |
 
 ## Imou image grid and zoomable private viewer — 31 December 2026
 

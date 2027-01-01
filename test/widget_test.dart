@@ -992,7 +992,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(listed, {'cameraId': cameraId, 'limit': 50});
-    expect(find.text('1280 × 720'), findsOneWidget);
+    expect(find.textContaining('1280 × 720'), findsOneWidget);
     final thumbnail = tester.widget<AndroidView>(
       find.byKey(const ValueKey('thumbnail-$imageId')),
     );
@@ -1104,6 +1104,36 @@ void main() {
       ).millisecondsSinceEpoch,
     });
     await tester.tap(find.text('All dates'));
+    await tester.pumpAndSettle();
+    expect(pages.last, {'cameraId': cameraId, 'limit': 50});
+  });
+
+  testWidgets('image source filter stays scoped and clears its cursor', (tester) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    final pages = <Map<dynamic, dynamic>>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'listCameraSnapshots') {
+        pages.add(call.arguments as Map);
+        return <Object>[];
+      }
+      return null;
+    });
+    await tester.pumpWidget(const MaterialApp(
+      home: CameraSnapshotsScreen(cameraId: cameraId, cameraName: 'Imou'),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All image sources'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Scheduled images').last);
+    await tester.pumpAndSettle();
+    expect(pages.last, {
+      'cameraId': cameraId,
+      'limit': 50,
+      'captureReason': 'INTERVAL',
+    });
+    await tester.tap(find.text('Scheduled images'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All image sources').last);
     await tester.pumpAndSettle();
     expect(pages.last, {'cameraId': cameraId, 'limit': 50});
   });

@@ -26,6 +26,7 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
   String _message = '';
   int _generation = 0;
   DateTime? _selectedDay;
+  String? _selectedReason;
 
   @override
   void initState() {
@@ -60,6 +61,7 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
         'limit': _pageSize,
         if (cursor != null) 'beforeUtc': cursor.utc,
         if (cursor != null) 'beforeId': cursor.id,
+        if (_selectedReason != null) 'captureReason': _selectedReason,
       };
       if (fromUtc != null && toUtc != null) {
         request['fromUtc'] = fromUtc;
@@ -77,6 +79,7 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
             final width = row['width'];
             final height = row['height'];
             final pinned = row['pinned'];
+            final reason = row['captureReason'];
             if (id is! String ||
                 utc is! int ||
                 utc <= 0 ||
@@ -87,7 +90,9 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
                 pinned is! bool) {
               return null;
             }
-            return _ImageRow(id, utc, width, height, pinned);
+            return _ImageRow(id, utc, width, height, pinned,
+                reason is String && const {'MANUAL', 'INTERVAL', 'UNKNOWN'}.contains(reason)
+                    ? reason : 'UNKNOWN');
           })
           .whereType<_ImageRow>()
           .toList();
@@ -111,6 +116,19 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
     _generation++;
     setState(() {
       _selectedDay = day;
+      _rows.clear();
+      _loading = false;
+      _hasMore = true;
+      _message = '';
+    });
+    _load();
+  }
+
+  void _selectReason(String? reason) {
+    if (_selectedReason == reason) return;
+    _generation++;
+    setState(() {
+      _selectedReason = reason;
       _rows.clear();
       _loading = false;
       _hasMore = true;
@@ -256,6 +274,16 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
               ),
           ],
         ),
+        DropdownButton<String>(
+          value: _selectedReason ?? 'ALL',
+          items: const [
+            DropdownMenuItem(value: 'ALL', child: Text('All image sources')),
+            DropdownMenuItem(value: 'MANUAL', child: Text('Manual images')),
+            DropdownMenuItem(value: 'INTERVAL', child: Text('Scheduled images')),
+            DropdownMenuItem(value: 'UNKNOWN', child: Text('Unknown origin')),
+          ],
+          onChanged: (value) => _selectReason(value == 'ALL' ? null : value),
+        ),
         TextButton(
           onPressed: _loading ? null : () => _load(restart: true),
           child: const Text('Refresh images'),
@@ -317,7 +345,11 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
                         Row(children: [
                           Expanded(child: Text(
                             '${row.width} × ${row.height}'
-                            '${row.pinned ? ' · Pinned' : ''}',
+                            ' · ${switch (row.reason) {
+                              'MANUAL' => 'Manual',
+                              'INTERVAL' => 'Scheduled',
+                              _ => 'Origin unknown',
+                            }}${row.pinned ? ' · Pinned' : ''}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           )),
@@ -358,10 +390,12 @@ class _CameraSnapshotsScreenState extends State<CameraSnapshotsScreen> {
 }
 
 class _ImageRow {
-  _ImageRow(this.id, this.utc, this.width, this.height, this.pinned);
+  _ImageRow(this.id, this.utc, this.width, this.height, this.pinned,
+      this.reason);
   final String id;
   final int utc;
   final int width;
   final int height;
   bool pinned;
+  final String reason;
 }

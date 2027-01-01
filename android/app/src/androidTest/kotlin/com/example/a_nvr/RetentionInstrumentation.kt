@@ -226,6 +226,7 @@ class RetentionInstrumentation : Instrumentation() {
             if (row?.state == "QUARANTINED")
                 result.putString("imageCode", row.errorCode ?: "UNKNOWN")
             check(row?.state == "READY")
+            if (!existing) check(row.captureReason == "MANUAL")
             check(row.width in 2..1280 && row.height in 2..2160)
             result.putString("imageStage", "READY_DIMENSIONS")
             val file = SnapshotRecovery.owned(cameraId, targetContext.filesDir,
@@ -337,6 +338,7 @@ class RetentionInstrumentation : Instrumentation() {
             if (row?.state == "QUARANTINED")
                 result.putString("activeImageCode", row.errorCode ?: "UNKNOWN")
             check(row?.state == "READY" && row.source == "LIVE_RECORDER")
+            check(row.captureReason == "MANUAL")
             val file = SnapshotRecovery.owned(cameraId, targetContext.filesDir,
                 row.relativePath, false)
             check(file != null && SnapshotRecovery.valid(file,
@@ -460,6 +462,7 @@ class RetentionInstrumentation : Instrumentation() {
                 .filter { it.createdUtc >= startedUtc && it.source == "LIVE_RECORDER" }
             check(newImages.size >= 2)
             for (row in newImages.take(2)) {
+                check(row.captureReason == "INTERVAL")
                 val file = SnapshotRecovery.owned(cameraId, targetContext.filesDir,
                     row.relativePath, false)
                 check(file != null && SnapshotRecovery.valid(file,
@@ -520,6 +523,7 @@ class RetentionInstrumentation : Instrumentation() {
                 .filter { it.createdUtc >= startedUtc && it.source == "LIVE_RECORDER" }
             check(newImages.size >= 2)
             for (row in newImages.take(2)) {
+                check(row.captureReason == "INTERVAL")
                 val file = SnapshotRecovery.owned(cameraId, targetContext.filesDir,
                     row.relativePath, false)
                 check(file != null && SnapshotRecovery.valid(file,
@@ -949,7 +953,8 @@ class RetentionInstrumentation : Instrumentation() {
             database.cameras().insert(CameraEntity(imageRetentionCamera,
                 "Image retention fixture", "", 0, "", "", null,
                 "MAIN", false, 1, 1, true))
-            fun addImage(ordinal: Int, pinned: Boolean): SnapshotEntity {
+            fun addImage(ordinal: Int, pinned: Boolean,
+                reason: String = "UNKNOWN"): SnapshotEntity {
                 val id = UUID.randomUUID().toString()
                 val utc = 1_800_000_100_000L + ordinal
                 val path = "media/v1/$imageRetentionCamera/image/2027/01/15/" +
@@ -965,7 +970,7 @@ class RetentionInstrumentation : Instrumentation() {
                 } finally { bitmap.recycle() }
                 return SnapshotEntity(id, imageRetentionCamera, null, path,
                     "READY", utc, file.length(), 8, 8, pinned,
-                    "SYNTHETIC", utc, null).also { images.insert(it) }
+                    "SYNTHETIC", utc, null, reason).also { images.insert(it) }
             }
             val imageCandidate = addImage(1, false)
             val imagePinned = addImage(2, true)
@@ -989,6 +994,17 @@ class RetentionInstrumentation : Instrumentation() {
                 cancelled = { false }, snapshotDao = images))
             check(images.find(imageRetentionCamera, imageExpired.id)?.state == "DELETED")
             check(images.find(imageRetentionCamera, imagePinned.id)?.state == "READY")
+            val manualImage = addImage(4, false, "MANUAL")
+            val intervalImage = addImage(5, false, "INTERVAL")
+            check(images.readyPageByReason(imageRetentionCamera, "MANUAL", null,
+                null, 50).single().id == manualImage.id)
+            check(images.readyPageByReason(imageRetentionCamera, "INTERVAL", null,
+                null, 50).single().id == intervalImage.id)
+            check(images.readyPageFilteredByReason(imageRetentionCamera,
+                manualImage.capturedUtc, intervalImage.capturedUtc + 1,
+                "MANUAL", null, null, 50).single().id == manualImage.id)
+            check(images.readyPageByReason(cameraId, "MANUAL", null,
+                null, 50).isEmpty())
             dao.savePolicy(RecorderPolicyEntity(cameraId, 60,
                 1024L * 1024 * 1024, 2L * 1024 * 1024 * 1024,
                 null, 1, "OFF"))

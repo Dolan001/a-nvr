@@ -22,6 +22,14 @@ internal interface SnapshotDao {
         limit: Int): List<SnapshotEntity>
 
     @Query("SELECT * FROM snapshot WHERE cameraId = :cameraId " +
+        "AND state IN ('READY', 'RECOVERED') AND captureReason = :reason " +
+        "AND (:beforeUtc IS NULL OR capturedUtc < :beforeUtc OR " +
+        "(capturedUtc = :beforeUtc AND id < :beforeId)) " +
+        "ORDER BY capturedUtc DESC, id DESC LIMIT :limit")
+    fun readyPageByReason(cameraId: String, reason: String, beforeUtc: Long?,
+        beforeId: String?, limit: Int): List<SnapshotEntity>
+
+    @Query("SELECT * FROM snapshot WHERE cameraId = :cameraId " +
         "AND state IN ('READY', 'RECOVERED') " +
         "AND capturedUtc >= :fromUtc AND capturedUtc < :toUtc " +
         "AND (:beforeUtc IS NULL OR capturedUtc < :beforeUtc OR " +
@@ -29,6 +37,16 @@ internal interface SnapshotDao {
         "ORDER BY capturedUtc DESC, id DESC LIMIT :limit")
     fun readyPageFiltered(cameraId: String, fromUtc: Long, toUtc: Long,
         beforeUtc: Long?, beforeId: String?, limit: Int): List<SnapshotEntity>
+
+    @Query("SELECT * FROM snapshot WHERE cameraId = :cameraId " +
+        "AND state IN ('READY', 'RECOVERED') AND captureReason = :reason " +
+        "AND capturedUtc >= :fromUtc AND capturedUtc < :toUtc " +
+        "AND (:beforeUtc IS NULL OR capturedUtc < :beforeUtc OR " +
+        "(capturedUtc = :beforeUtc AND id < :beforeId)) " +
+        "ORDER BY capturedUtc DESC, id DESC LIMIT :limit")
+    fun readyPageFilteredByReason(cameraId: String, fromUtc: Long, toUtc: Long,
+        reason: String, beforeUtc: Long?, beforeId: String?,
+        limit: Int): List<SnapshotEntity>
 
     @Query("SELECT COUNT(*) FROM snapshot WHERE cameraId = :cameraId " +
         "AND state IN ('READY', 'RECOVERED')")

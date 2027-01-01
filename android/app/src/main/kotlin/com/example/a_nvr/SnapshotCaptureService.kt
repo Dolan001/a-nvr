@@ -92,7 +92,7 @@ internal class SnapshotCaptureService : Service() {
             if (!OwnedMediaPathPolicy.imagePath(cameraId, relative, true))
                 throw SnapshotFailure("PATH_INVALID")
             dao.insert(SnapshotEntity(imageId, cameraId, null, relative, "WRITING",
-                now, 0, 0, 0, false, "LIVE_RTSP", now, null))
+                now, 0, 0, 0, false, "LIVE_RTSP", now, null, "MANUAL"))
             inserted = true
             if (ContinuousRecordingService.activeCameraId.get() != null)
                 throw SnapshotFailure("RECORDER_ACTIVE")

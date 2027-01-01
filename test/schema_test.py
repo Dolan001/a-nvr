@@ -5,8 +5,12 @@ from pathlib import Path
 
 
 schema = json.loads(
+    Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/11.json").read_text()
+)
+prior_reason = json.loads(
     Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/10.json").read_text()
 )
+assert prior_reason["database"]["version"] == 10
 prior_interval = json.loads(
     Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/9.json").read_text()
 )
@@ -43,7 +47,7 @@ prior_boundary = json.loads(
     Path("android/app/schemas/com.example.a_nvr.ANvrDatabase/4.json").read_text()
 )
 assert prior_boundary["database"]["version"] == 4
-assert schema["database"]["version"] == 10
+assert schema["database"]["version"] == 11
 entities = {item["tableName"]: item for item in schema["database"]["entities"]}
 camera = entities["camera"]
 assert camera["createSql"] == previous["database"]["entities"][0]["createSql"]
@@ -75,5 +79,6 @@ assert {"cameraId", "checkedUtc", "connectionUpdatedUtc", "videoCodec",
 assert "password" not in {column.lower() for column in capability_columns}
 image_columns = {field["columnName"] for field in entities["snapshot"]["fields"]}
 assert {"id", "cameraId", "relativePath", "state", "capturedUtc", "byteSize",
-        "width", "height", "pinned", "source", "errorCode"} <= image_columns
+        "width", "height", "pinned", "source", "errorCode",
+        "captureReason"} <= image_columns
 assert "password" not in {column.lower() for column in image_columns}

@@ -3,6 +3,7 @@ package com.example.a_nvr
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import androidx.room.ColumnInfo
 
 @Entity(tableName = "snapshot", indices = [
     Index(value = ["relativePath"], unique = true),
@@ -22,4 +23,5 @@ internal data class SnapshotEntity(
     val source: String,
     val createdUtc: Long,
     val errorCode: String?,
+    @ColumnInfo(defaultValue = "'UNKNOWN'") val captureReason: String = "UNKNOWN",
 )

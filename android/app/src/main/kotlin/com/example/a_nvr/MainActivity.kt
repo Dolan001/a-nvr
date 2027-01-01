@@ -459,7 +459,11 @@ class MainActivity : FlutterActivity() {
                         val beforeId = args?.get("beforeId") as? String
                         val fromUtc = (args?.get("fromUtc") as? Number)?.toLong()
                         val toUtc = (args?.get("toUtc") as? Number)?.toLong()
+                        val reasonValue = args?.get("captureReason")
+                        val reason = reasonValue as? String
                         if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            (reasonValue != null &&
+                                reason !in setOf("MANUAL", "INTERVAL", "UNKNOWN")) ||
                             limit !in 1..100 || (beforeUtc == null) != (beforeId == null) ||
                             (beforeId != null && !CameraSecretEnvelope.isValidCameraId(beforeId)) ||
                             (fromUtc == null) != (toUtc == null) ||
@@ -475,15 +479,23 @@ class MainActivity : FlutterActivity() {
                                     throw IllegalStateException("Image path reconciliation failed")
                                 if (!SnapshotRecovery.reconcileDeleting(cameraId, filesDir, dao))
                                     throw IllegalStateException("Image deletion reconciliation failed")
-                                (if (fromUtc == null || toUtc == null)
-                                    dao.readyPage(cameraId, beforeUtc, beforeId, limit)
-                                else dao.readyPageFiltered(cameraId, fromUtc, toUtc,
-                                    beforeUtc, beforeId, limit))
+                                (if (fromUtc == null || toUtc == null) {
+                                    if (reason == null) dao.readyPage(cameraId,
+                                        beforeUtc, beforeId, limit)
+                                    else dao.readyPageByReason(cameraId, reason,
+                                        beforeUtc, beforeId, limit)
+                                } else {
+                                    if (reason == null) dao.readyPageFiltered(cameraId,
+                                        fromUtc, toUtc, beforeUtc, beforeId, limit)
+                                    else dao.readyPageFilteredByReason(cameraId,
+                                        fromUtc, toUtc, reason, beforeUtc, beforeId, limit)
+                                })
                                     .map { row -> mapOf("imageId" to row.id,
                                         "capturedUtc" to row.capturedUtc,
                                         "byteSize" to row.byteSize,
                                         "width" to row.width, "height" to row.height,
-                                        "pinned" to row.pinned) }
+                                        "pinned" to row.pinned,
+                                        "captureReason" to row.captureReason) }
                             } catch (_: Exception) { null }
                             runOnUiThread {
                                 if (rows == null) result.error("STORAGE_ERROR",

@@ -13,7 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     RecordingSessionEntity::class, RecordingSegmentEntity::class, RecordingGapEntity::class,
     RecordingBoundaryEntity::class, RecorderPolicyEntity::class,
     CameraCapabilityEntity::class, SnapshotEntity::class],
-    version = 10, exportSchema = true, autoMigrations = [
+    version = 11, exportSchema = true, autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7),
@@ -35,11 +35,19 @@ internal abstract class ANvrDatabase : RoomDatabase() {
                     "WHERE snapshotIntervalSeconds IS NOT NULL")
             }
         }
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE snapshot ADD COLUMN captureReason " +
+                    "TEXT NOT NULL DEFAULT 'UNKNOWN'")
+                db.execSQL("UPDATE snapshot SET captureReason = 'MANUAL' " +
+                    "WHERE source = 'LIVE_RTSP'")
+            }
+        }
 
         fun get(context: Context): ANvrDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext,
                 ANvrDatabase::class.java, "a_nvr.db")
-                .addMigrations(MIGRATION_9_10)
+                .addMigrations(MIGRATION_9_10, MIGRATION_10_11)
                 .build().also { instance = it }
         }
     }

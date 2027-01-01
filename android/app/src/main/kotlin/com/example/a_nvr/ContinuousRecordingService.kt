@@ -402,7 +402,8 @@ internal class ContinuousRecordingService : Service() {
         }
     }
 
-    private fun captureActiveSnapshot(cameraId: String, imageId: String) {
+    private fun captureActiveSnapshot(cameraId: String, imageId: String,
+        reason: String = "MANUAL") {
         var inserted = false
         var resultCode = "SNAPSHOT_FAILED"
         try {
@@ -420,7 +421,7 @@ internal class ContinuousRecordingService : Service() {
             dao.insert(SnapshotEntity(imageId, cameraId,
                 database.recorder().intent(cameraId)?.activeSessionId,
                 relative, "WRITING", now, 0, 0, 0, false,
-                "LIVE_RECORDER", now, null))
+                "LIVE_RECORDER", now, null, reason))
             inserted = true
             if (stopRequested.get() || activeCameraId.get() != cameraId)
                 throw RecorderFailure("RECORDER_NOT_ACTIVE")
@@ -499,7 +500,7 @@ internal class ContinuousRecordingService : Service() {
             val streamReady = synchronized(handleLock) { handle != 0L }
             if (activeCameraId.get() == cameraId && streamReady &&
                 activeSnapshotId.compareAndSet(null, imageId)) {
-                captureActiveSnapshot(cameraId, imageId)
+                captureActiveSnapshot(cameraId, imageId, "INTERVAL")
             } else skippedImageIntervals.incrementAndGet()
             val now = android.os.SystemClock.elapsedRealtime()
             if (nextTick + periodMs <= now) {
