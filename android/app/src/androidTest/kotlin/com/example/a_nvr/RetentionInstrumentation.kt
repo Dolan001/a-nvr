@@ -9,6 +9,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.view.ViewGroup
 import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -35,6 +36,7 @@ class RetentionInstrumentation : Instrumentation() {
     private var verifyImageOnlyImou = false
     private var verifyVideoOnlyImou = false
     private var verifyHomeGridImou = false
+    private var verifyHomeExpandImou = false
     private var verifyHomeGridRecorderImou = false
     private var verifyConcurrentImouHome = false
     private var verifyExistingImouThumbnail = false
@@ -55,6 +57,7 @@ class RetentionInstrumentation : Instrumentation() {
         verifyImageOnlyImou = arguments?.getString("verifyImageOnlyImou") == "true"
         verifyVideoOnlyImou = arguments?.getString("verifyVideoOnlyImou") == "true"
         verifyHomeGridImou = arguments?.getString("verifyHomeGridImou") == "true"
+        verifyHomeExpandImou = arguments?.getString("verifyHomeExpandImou") == "true"
         verifyHomeGridRecorderImou =
             arguments?.getString("verifyHomeGridRecorderImou") == "true"
         verifyConcurrentImouHome = arguments?.getString("verifyConcurrentImouHome") == "true"
@@ -178,6 +181,15 @@ class RetentionInstrumentation : Instrumentation() {
         } else true
         if (verifyHomeGridImou) result.putString("homeGrid",
             if (gridPassed) "PASS" else "FAIL")
+        val expandPassed = if (verifyHomeExpandImou) try {
+            checkHomeExpandImou(result)
+            true
+        } catch (failure: Throwable) {
+            result.putString("homeExpandFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyHomeExpandImou) result.putString("homeExpand",
+            if (expandPassed) "PASS" else "FAIL")
         val gridRecorderPassed = if (verifyHomeGridRecorderImou) try {
             checkHomeGridRecorderImou(result)
             true
@@ -217,7 +229,7 @@ class RetentionInstrumentation : Instrumentation() {
         finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed &&
                 imagePassed && activeImagePassed && stoppedImagePassed && intervalPassed &&
                 imageOnlyPassed && videoOnlyPassed && gridPassed && gridRecorderPassed &&
-                thumbnailPassed && galleryPassed && concurrentHomePassed)
+                thumbnailPassed && galleryPassed && concurrentHomePassed && expandPassed)
             Activity.RESULT_OK else
             Activity.RESULT_CANCELED, result)
     }
@@ -654,6 +666,43 @@ class RetentionInstrumentation : Instrumentation() {
             check(stopped)
         } finally {
             uiAutomation.executeShellCommand("input keyevent 224").close()
+            runOnMainSync { home.finish() }
+            check(preferences.edit().putString("layout", previous).commit())
+        }
+    }
+
+    private fun checkHomeExpandImou(result: Bundle) {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val cameraId = ANvrDatabase.get(targetContext).cameras().list()
+            .single { it.name == "Imou Ranger 2" }.id
+        val preferences = targetContext.getSharedPreferences("home_layout", 0)
+        val previous = preferences.getString("layout", null)
+        check(preferences.edit().putString("layout", "HOME_GRID").commit())
+        HomeLiveTile.firstFrameCameraId = null
+        val home = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            runOnMainSync { home.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            result.putString("homeExpandStage", "HOME_OPEN")
+            for (attempt in 0 until 450) {
+                if (HomeLiveTile.firstFrameCameraId == cameraId) break
+                Thread.sleep(100)
+            }
+            check(HomeLiveTile.firstFrameCameraId == cameraId)
+            result.putString("homeExpandStage", "FIRST_FRAME")
+            HomeLiveTile.firstFrameCameraId = null
+            clickAccessible("Expand Imou Ranger 2 live tile")
+            result.putString("homeExpandStage", "EXPANDED")
+            clickAccessible("Show all cameras")
+            result.putString("homeExpandStage", "RESTORED")
+            for (attempt in 0 until 450) {
+                if (HomeLiveTile.firstFrameCameraId == cameraId) break
+                Thread.sleep(100)
+            }
+            check(HomeLiveTile.firstFrameCameraId == cameraId)
+            check(ContinuousRecordingService.activeCameraId.get() == null)
+            result.putString("homeExpandStage", "RESTORED_FRAME")
+        } finally {
             runOnMainSync { home.finish() }
             check(preferences.edit().putString("layout", previous).commit())
         }
