@@ -25,6 +25,7 @@ class RetentionInstrumentation : Instrumentation() {
     private var verifySavedImouPolicy = false
     private var verifyImouReconnectGap = false
     private var verifySavedImouLive = false
+    private var verifyImouLocalPorts = false
     private var verifyOfflineImouPlayback = false
     private var verifyRealImouSnapshot = false
     private var verifyExistingImouSnapshot = false
@@ -35,6 +36,7 @@ class RetentionInstrumentation : Instrumentation() {
     private var verifyVideoOnlyImou = false
     private var verifyHomeGridImou = false
     private var verifyHomeGridRecorderImou = false
+    private var verifyConcurrentImouHome = false
     private var verifyExistingImouThumbnail = false
     private var verifyImouThumbnailGallery = false
 
@@ -43,6 +45,7 @@ class RetentionInstrumentation : Instrumentation() {
         verifySavedImouPolicy = arguments?.getString("verifySavedImouPolicy") == "true"
         verifyImouReconnectGap = arguments?.getString("verifyImouReconnectGap") == "true"
         verifySavedImouLive = arguments?.getString("verifySavedImouLive") == "true"
+        verifyImouLocalPorts = arguments?.getString("verifyImouLocalPorts") == "true"
         verifyOfflineImouPlayback = arguments?.getString("verifyOfflineImouPlayback") == "true"
         verifyRealImouSnapshot = arguments?.getString("verifyRealImouSnapshot") == "true"
         verifyExistingImouSnapshot = arguments?.getString("verifyExistingImouSnapshot") == "true"
@@ -54,6 +57,7 @@ class RetentionInstrumentation : Instrumentation() {
         verifyHomeGridImou = arguments?.getString("verifyHomeGridImou") == "true"
         verifyHomeGridRecorderImou =
             arguments?.getString("verifyHomeGridRecorderImou") == "true"
+        verifyConcurrentImouHome = arguments?.getString("verifyConcurrentImouHome") == "true"
         verifyExistingImouThumbnail =
             arguments?.getString("verifyExistingImouThumbnail") == "true"
         verifyImouThumbnailGallery =
@@ -89,6 +93,18 @@ class RetentionInstrumentation : Instrumentation() {
         } catch (_: Throwable) { false } else true
         if (verifySavedImouLive) result.putString("savedLive",
             if (livePassed) "PASS" else "FAIL")
+        if (verifyImouLocalPorts) {
+            val ports = try {
+                val camera = ANvrDatabase.get(targetContext).cameras().list()
+                    .single { it.name == "Imou Ranger 2" }
+                LocalRtspPortProbe.check(targetContext, camera.host)
+            } catch (_: Exception) { "PROBE_UNAVAILABLE" }
+            result.putString("imouLocalPorts", ports)
+            val candidates = try {
+                LanRtspDiscovery.findCandidates(targetContext).size.toString()
+            } catch (_: Exception) { "DISCOVERY_UNAVAILABLE" }
+            result.putString("localRtspCandidateCount", candidates)
+        }
         val offlinePassed = if (verifyOfflineImouPlayback) try {
             checkOfflineImouPlayback()
             true
@@ -171,6 +187,15 @@ class RetentionInstrumentation : Instrumentation() {
         } else true
         if (verifyHomeGridRecorderImou) result.putString("homeGridRecorder",
             if (gridRecorderPassed) "PASS" else "FAIL")
+        val concurrentHomePassed = if (verifyConcurrentImouHome) try {
+            checkConcurrentImouHome(result)
+            true
+        } catch (failure: Throwable) {
+            result.putString("concurrentHomeFailure", failure.javaClass.simpleName)
+            false
+        } else true
+        if (verifyConcurrentImouHome) result.putString("concurrentHome",
+            if (concurrentHomePassed) "PASS" else "FAIL")
         val thumbnailPassed = if (verifyExistingImouThumbnail) try {
             checkExistingImouThumbnail()
             true
@@ -192,7 +217,7 @@ class RetentionInstrumentation : Instrumentation() {
         finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed &&
                 imagePassed && activeImagePassed && stoppedImagePassed && intervalPassed &&
                 imageOnlyPassed && videoOnlyPassed && gridPassed && gridRecorderPassed &&
-                thumbnailPassed && galleryPassed)
+                thumbnailPassed && galleryPassed && concurrentHomePassed)
             Activity.RESULT_OK else
             Activity.RESULT_CANCELED, result)
     }
@@ -694,6 +719,107 @@ class RetentionInstrumentation : Instrumentation() {
         }
     }
 
+    private fun checkConcurrentImouHome(result: Bundle) {
+        check(ContinuousRecordingService.activeCameraId.get() == null)
+        val database = ANvrDatabase.get(targetContext)
+        val camera = database.cameras().list().single { it.name == "Imou Ranger 2" }
+        val cameraId = camera.id
+        val recorder = database.recorder()
+        val originalPolicy = recorder.policy(cameraId) ?: error("POLICY_NOT_SAVED")
+        val originalPreview = database.cameras().preview(cameraId)
+        val beforeVideo = recorder.readyCount(cameraId)
+        var success = false
+        var previewActivity: Activity? = null
+        var home: Activity? = null
+        try {
+            result.putString("concurrentStage", "SETUP")
+            database.cameras().savePreview(CameraPreviewEntity(cameraId,
+                "/cam/realmonitor?channel=1&subtype=1", camera.updatedUtc,
+                "CANDIDATE", null))
+            recorder.savePolicy(originalPolicy.copy(mode = "CONTINUOUS",
+                videoEnabled = true, segmentSeconds = 30,
+                updatedUtc = System.currentTimeMillis()))
+            val startedUtc = System.currentTimeMillis()
+            targetContext.startForegroundService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.START)
+                .putExtra(ContinuousRecordingService.CAMERA_ID, cameraId))
+            var sessionReady = false
+            for (attempt in 0 until 200) {
+                if (ContinuousRecordingService.activeCameraId.get() == cameraId &&
+                    recorder.latestSession(cameraId)?.startedUtc?.let { it >= startedUtc } == true) {
+                    sessionReady = true
+                    break
+                }
+                Thread.sleep(100)
+            }
+            check(sessionReady)
+            result.putString("concurrentStage", "RECORDER_SESSION_READY")
+            check(PhaseZeroLiveActivity.pendingConcurrentCameraId.compareAndSet(null,
+                cameraId))
+            PhaseZeroLiveActivity.concurrentPreviewVerified.set(false)
+            previewActivity = startActivitySync(Intent(targetContext,
+                PhaseZeroLiveActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            result.putString("concurrentStage", "PREVIEW_ACTIVITY_OPEN")
+            for (attempt in 0 until 1500) {
+                if (PhaseZeroLiveActivity.concurrentPreviewVerified.get()) break
+                if (ContinuousRecordingService.activeCameraId.get() != cameraId) break
+                Thread.sleep(100)
+            }
+            result.putString("concurrentPreviewFrameRendered",
+                PhaseZeroLiveActivity.concurrentPreviewFrameRendered.get().toString())
+            result.putString("concurrentRecorderStillActive",
+                (ContinuousRecordingService.activeCameraId.get() == cameraId).toString())
+            result.putString("concurrentVideoCountAdvanced",
+                (recorder.readyCount(cameraId) > beforeVideo).toString())
+            check(PhaseZeroLiveActivity.concurrentPreviewVerified.get())
+            result.putString("concurrentStage", "PREVIEW_VERIFIED")
+            check(database.cameras().preview(cameraId)?.state == "VERIFIED_CONCURRENT")
+            check(recorder.readyCount(cameraId) > beforeVideo)
+            val afterVerification = recorder.readyCount(cameraId)
+            runOnMainSync { previewActivity?.finish() }
+            HomeLiveTile.firstFrameCameraId = null
+            home = startActivitySync(Intent(targetContext, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            for (attempt in 0 until 450) {
+                if (HomeLiveTile.firstFrameCameraId == cameraId) break
+                Thread.sleep(100)
+            }
+            check(HomeLiveTile.firstFrameCameraId == cameraId)
+            result.putString("concurrentStage", "HOME_FRAME")
+            result.putString("concurrentHomeGridFrame", "true")
+            for (attempt in 0 until 700) {
+                if (recorder.readyCount(cameraId) > afterVerification) break
+                if (ContinuousRecordingService.activeCameraId.get() != cameraId) break
+                Thread.sleep(100)
+            }
+            check(recorder.readyCount(cameraId) > afterVerification)
+            check(ContinuousRecordingService.activeCameraId.get() == cameraId)
+            result.putString("concurrentHomeVideoAdvanced", "true")
+            result.putString("concurrentStage", "HOME_VIDEO_ADVANCED")
+            success = true
+        } finally {
+            runOnMainSync {
+                home?.finish()
+                previewActivity?.finish()
+            }
+            PhaseZeroLiveActivity.pendingConcurrentCameraId.compareAndSet(cameraId,
+                null)
+            targetContext.startService(Intent(targetContext,
+                ContinuousRecordingService::class.java)
+                .setAction(ContinuousRecordingService.STOP))
+            for (attempt in 0 until 200) {
+                if (ContinuousRecordingService.activeCameraId.get() == null) break
+                Thread.sleep(100)
+            }
+            recorder.savePolicy(originalPolicy)
+            if (!success) {
+                if (originalPreview == null) database.cameras().clearPreview(cameraId)
+                else database.cameras().savePreview(originalPreview)
+            }
+        }
+    }
+
     private fun checkExistingImouThumbnail() {
         val database = ANvrDatabase.get(targetContext)
         val cameraId = database.cameras().list()
@@ -1093,6 +1219,18 @@ class RetentionInstrumentation : Instrumentation() {
             check(database.cameras().capability(cameraId)?.width == 1280)
             check(database.cameras().clearCapability(cameraId) == 1)
             check(database.cameras().capability(cameraId) == null)
+            val candidate = CameraPreviewEntity(cameraId, "/preview", 3,
+                "CANDIDATE", null)
+            database.cameras().savePreview(candidate)
+            check(database.cameras().preview(cameraId) == candidate)
+            check(database.cameras().markPreviewVerified(
+                UUID.randomUUID().toString(), "/preview", 3, 4) == 0)
+            check(database.cameras().markPreviewVerified(cameraId, "/other", 3, 4) == 0)
+            check(database.cameras().markPreviewVerified(cameraId, "/preview", 2, 4) == 0)
+            check(database.cameras().markPreviewVerified(cameraId, "/preview", 3, 4) == 1)
+            check(database.cameras().preview(cameraId)?.state == "VERIFIED_CONCURRENT")
+            check(database.cameras().clearPreview(cameraId) == 1)
+            check(database.cameras().preview(cameraId) == null)
             check(dao.readySegmentsPage(cameraId, null, null, 10).isNotEmpty())
             val firstPage = dao.readySegmentsPage(cameraId, null, null, 2)
             check(firstPage.map { it.id } == listOf(newest.id, leased.id))

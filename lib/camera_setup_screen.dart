@@ -18,7 +18,8 @@ class CameraSetupScreen extends StatefulWidget {
   State<CameraSetupScreen> createState() => _CameraSetupScreenState();
 }
 
-class _CameraSetupScreenState extends State<CameraSetupScreen> {
+class _CameraSetupScreenState extends State<CameraSetupScreen>
+    with WidgetsBindingObserver {
   static const _channel = MethodChannel('a_nvr/phase0');
   late final TextEditingController _name;
   final _host = TextEditingController();
@@ -26,29 +27,40 @@ class _CameraSetupScreenState extends State<CameraSetupScreen> {
   final _path = TextEditingController();
   final _username = TextEditingController();
   final _password = TextEditingController();
+  final _previewPath = TextEditingController();
   late bool _enabled;
   bool _busy = false;
   bool _connectionLoaded = false;
   String _message = '';
   String _capability = 'Stream capability: unknown until live view is tested.';
+  String _previewState = 'Separate preview: unknown.';
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _name = TextEditingController(text: widget.cameraName);
     _enabled = widget.enabled;
     _loadConnection();
     _loadCapability();
+    _loadPreview(refreshPath: true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _loadPreview(refreshPath: false);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _name.dispose();
     _host.dispose();
     _port.dispose();
     _path.dispose();
     _username.dispose();
     _password.dispose();
+    _previewPath.dispose();
     super.dispose();
   }
 
@@ -97,6 +109,88 @@ class _CameraSetupScreenState extends State<CameraSetupScreen> {
       }
     } catch (_) {
       // No capability row is a normal state before a successful live preview.
+    }
+  }
+
+  Future<void> _loadPreview({required bool refreshPath}) async {
+    try {
+      final raw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('getSavedPreviewPath', {
+            'cameraId': widget.cameraId,
+          })
+          .timeout(const Duration(seconds: 8));
+      if (!mounted) return;
+      if (refreshPath) {
+        _previewPath.text = raw?['saved'] == true
+            ? ''
+            : widget.cameraName == 'Imou Ranger 2'
+            ? '/cam/realmonitor?channel=1&subtype=1'
+            : '';
+      }
+      setState(
+        () => _previewState = raw?['state'] == 'VERIFIED_CONCURRENT'
+            ? 'Separate preview verified with recording.'
+            : 'Separate preview unverified; Home pauses it during recording.',
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => _previewState = 'Separate preview setup unavailable.');
+      }
+    }
+  }
+
+  Future<void> _savePreview() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await _channel
+          .invokeMethod<String>('setSavedPreviewPath', {
+            'cameraId': widget.cameraId,
+            'path': _previewPath.text.trim(),
+          })
+          .timeout(const Duration(seconds: 8));
+      if (mounted) {
+        setState(
+          () => _previewState =
+              'Preview candidate saved. Start video recording, then verify it here.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _previewState =
+              'Preview path was not saved. Stop recording and use a separate RTSP path.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _testPreview() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await _channel
+          .invokeMethod<String>('testSavedConcurrentPreview', {
+            'cameraId': widget.cameraId,
+          })
+          .timeout(const Duration(seconds: 8));
+      if (mounted) {
+        setState(
+          () => _previewState =
+              'Visible preview check opened. Wait for a new saved video segment.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _previewState =
+              'Start this camera’s video recorder before verifying its preview.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -258,6 +352,27 @@ class _CameraSetupScreenState extends State<CameraSetupScreen> {
               child: const Text('Save camera connection'),
             ),
           ],
+          const Divider(),
+          const Text('Live Grid during recording'),
+          const Text(
+            'Use a separate camera stream. A-NVR enables it only after a visible frame and new saved recording segment both pass.',
+          ),
+          TextField(
+            controller: _previewPath,
+            decoration: const InputDecoration(
+              labelText: 'Separate RTSP preview path',
+              hintText: 'Enter a new path to replace a saved candidate',
+            ),
+          ),
+          Text(_previewState),
+          OutlinedButton(
+            onPressed: _busy ? null : _savePreview,
+            child: const Text('Save preview candidate'),
+          ),
+          OutlinedButton(
+            onPressed: _busy ? null : _testPreview,
+            child: const Text('Verify preview during recording'),
+          ),
           if (_message.isNotEmpty) Text(_message),
         ],
       ),

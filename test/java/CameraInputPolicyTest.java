@@ -15,6 +15,11 @@ public final class CameraInputPolicyTest {
         if (CameraInputPolicy.savedCamera("Imou", "192.168.0.25", 554,
                 "/cam/realmonitor", "device", ""))
             throw new AssertionError("Missing password accepted");
+        if (!CameraInputPolicy.previewPath("/cam/realmonitor?channel=1&subtype=1") ||
+            CameraInputPolicy.previewPath("rtsp://192.168.0.25/stream") ||
+            CameraInputPolicy.previewPath("/stream#fragment") ||
+            CameraInputPolicy.previewPath("/stream\nnext"))
+            throw new AssertionError("Preview path validation failed");
         if (!CameraInputPolicy.validName("Renamed camera") ||
             CameraInputPolicy.validName(" ") ||
             CameraInputPolicy.validName("Bad\nname"))

@@ -7,6 +7,21 @@ import androidx.room.Query
 
 @Dao
 internal interface CameraDao {
+    @Query("SELECT * FROM camera_preview WHERE cameraId = :cameraId LIMIT 1")
+    fun preview(cameraId: String): CameraPreviewEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun savePreview(preview: CameraPreviewEntity)
+
+    @Query("UPDATE camera_preview SET state = 'VERIFIED_CONCURRENT', checkedUtc = :checkedUtc " +
+        "WHERE cameraId = :cameraId AND path = :path AND connectionUpdatedUtc = :connectionUpdatedUtc " +
+        "AND state = 'CANDIDATE'")
+    fun markPreviewVerified(cameraId: String, path: String,
+        connectionUpdatedUtc: Long, checkedUtc: Long): Int
+
+    @Query("DELETE FROM camera_preview WHERE cameraId = :cameraId")
+    fun clearPreview(cameraId: String): Int
+
     @Query("SELECT * FROM camera_capability WHERE cameraId = :cameraId LIMIT 1")
     fun capability(cameraId: String): CameraCapabilityEntity?
 

@@ -363,6 +363,8 @@ class MainActivity : FlutterActivity() {
                                                         newRef, System.currentTimeMillis()) == 1
                                                     if (updated) database.cameras()
                                                         .clearCapability(cameraId)
+                                                    if (updated) database.cameras()
+                                                        .clearPreview(cameraId)
                                                 }
                                             }
                                         }
@@ -388,6 +390,86 @@ class MainActivity : FlutterActivity() {
                                     "Camera connection could not be saved.", null)
                             }
                         }, "a-nvr-camera-connection-update").start()
+                    }
+                    "getSavedPreviewPath" -> {
+                        val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId")
+                            as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId)) {
+                            result.error("INVALID_INPUT", "Select a saved camera.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val preview = try {
+                                val cameras = ANvrDatabase.get(applicationContext).cameras()
+                                val camera = cameras.find(cameraId)
+                                if (camera == null) null else {
+                                    val saved = cameras.preview(cameraId)
+                                    mapOf("saved" to (saved != null),
+                                        "state" to if (saved?.connectionUpdatedUtc ==
+                                                camera.updatedUtc) saved.state else "UNKNOWN")
+                                }
+                            } catch (_: Exception) { null }
+                            runOnUiThread {
+                                if (preview == null) result.error("NOT_FOUND",
+                                    "Preview setup is unavailable.", null)
+                                else result.success(preview)
+                            }
+                        }, "a-nvr-preview-read").start()
+                    }
+                    "setSavedPreviewPath" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val cameraId = args?.get("cameraId") as? String ?: ""
+                        val path = args?.get("path") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            !CameraInputPolicy.previewPath(path)) {
+                            result.error("INVALID_INPUT", "Enter a separate RTSP path.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val saved = try {
+                                synchronized(ContinuousRecordingService.cameraSetupLock) {
+                                    val cameras = ANvrDatabase.get(applicationContext).cameras()
+                                    val camera = cameras.find(cameraId)
+                                    if (camera == null || camera.path == path ||
+                                        ContinuousRecordingService.activeCameraId.get() != null ||
+                                        ContinuousRecordingService.cameraSetupUpdatePending.get())
+                                        false
+                                    else {
+                                        cameras.savePreview(CameraPreviewEntity(cameraId, path,
+                                            camera.updatedUtc, "CANDIDATE", null))
+                                        true
+                                    }
+                                }
+                            } catch (_: Exception) { false }
+                            runOnUiThread {
+                                if (saved) result.success("CANDIDATE_SAVED")
+                                else result.error("PREVIEW_NOT_SAVED",
+                                    "Stop recording and choose a different preview path.", null)
+                            }
+                        }, "a-nvr-preview-save").start()
+                    }
+                    "testSavedConcurrentPreview" -> {
+                        val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId")
+                            as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId) ||
+                            ContinuousRecordingService.activeCameraId.get() != cameraId) {
+                            result.error("RECORDER_NOT_ACTIVE",
+                                "Start this saved camera's recorder first.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!PhaseZeroLiveActivity.pendingConcurrentCameraId.compareAndSet(null,
+                                cameraId)) {
+                            result.error("BUSY", "Preview verification is already opening.", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            startActivity(Intent(this, PhaseZeroLiveActivity::class.java))
+                            result.success("OPENED")
+                        } catch (_: RuntimeException) {
+                            PhaseZeroLiveActivity.pendingConcurrentCameraId.compareAndSet(
+                                cameraId, null)
+                            result.error("LIVE_UNAVAILABLE", "Preview test could not open.", null)
+                        }
                     }
                     "startSavedCameraLive" -> {
                         val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId")
@@ -775,8 +857,15 @@ class MainActivity : FlutterActivity() {
                         }
                         Thread({
                             val status = try {
-                                val dao = ANvrDatabase.get(applicationContext).recorder()
+                                val database = ANvrDatabase.get(applicationContext)
+                                val dao = database.recorder()
                                 val saved = dao.intent(cameraId)
+                                val camera = database.cameras().find(cameraId)
+                                val preview = database.cameras().preview(cameraId)
+                                val concurrentPreviewVerified = camera != null &&
+                                    preview?.state == "VERIFIED_CONCURRENT" &&
+                                    preview.connectionUpdatedUtc == camera.updatedUtc &&
+                                    preview.path != camera.path
                                 val running = ContinuousRecordingService.activeCameraId.get() == cameraId
                                 val state = if (running && saved == null) "CONNECTING"
                                     else if (!running && saved?.state in setOf("CONNECTING",
@@ -785,6 +874,7 @@ class MainActivity : FlutterActivity() {
                                     "INTERRUPTED" else saved?.state ?: "IDLE"
                                 val latestSessionId = dao.latestSession(cameraId)?.id
                                 mapOf("state" to state, "active" to running,
+                                    "concurrentPreviewVerified" to concurrentPreviewVerified,
                                     "skippedImageIntervals" to if (running)
                                         ContinuousRecordingService.skippedImageIntervals.get()
                                         else 0L,

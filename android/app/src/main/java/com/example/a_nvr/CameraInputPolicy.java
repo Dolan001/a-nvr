@@ -24,12 +24,17 @@ public final class CameraInputPolicy {
     public static boolean savedCamera(String name, String host, int port,
             String path, String username, String password) {
         if (!validName(name)) return false;
-        if (!privateIpv4(host) || port < 1 || port > 65535 || path == null ||
-                !path.startsWith("/") || path.length() > 256 || path.contains("://") ||
-                path.contains("#") || containsControlOrWhitespace(path, true)) return false;
+        if (!privateIpv4(host) || port < 1 || port > 65535 ||
+                !previewPath(path)) return false;
         return username != null && !username.trim().isEmpty() && username.length() <= 64 &&
             !containsControlOrWhitespace(username, false) &&
             password != null && !password.isEmpty() && password.length() <= 128;
+    }
+
+    public static boolean previewPath(String path) {
+        return path != null && path.startsWith("/") && path.length() <= 256 &&
+            !path.contains("://") && !path.contains("#") &&
+            !containsControlOrWhitespace(path, true);
     }
 
     public static boolean validName(String name) {

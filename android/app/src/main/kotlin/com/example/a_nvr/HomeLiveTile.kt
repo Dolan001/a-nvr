@@ -122,7 +122,8 @@ internal class HomeLiveTile(private val context: Context,
 
     fun resume() {
         if (disposed || !admitted || player != null) return
-        if (ContinuousRecordingService.activeCameraId.get() != null ||
+        val activeCameraId = ContinuousRecordingService.activeCameraId.get()
+        if ((activeCameraId != null && activeCameraId != cameraId) ||
             PhaseZeroStatePolicy.isTransient(PhaseZeroRecordingService.reconciledState())) {
             status.text = "Preview paused for recording"
             return
@@ -134,26 +135,38 @@ internal class HomeLiveTile(private val context: Context,
             val uri = try {
                 val database = ANvrDatabase.get(context.applicationContext)
                 val camera = database.cameras().find(cameraId)
+                val preview = database.cameras().preview(cameraId)
                 val ref = camera?.credentialRef
                 if (camera == null || !camera.enabled || ref == null ||
                     !CameraSecretEnvelope.isValidCameraId(ref)) null
                 else {
+                    val recordingThisCamera =
+                        ContinuousRecordingService.activeCameraId.get() == cameraId
+                    val selectedPath = if (!recordingThisCamera) camera.path
+                        else if (preview?.state == "VERIFIED_CONCURRENT" &&
+                            preview.connectionUpdatedUtc == camera.updatedUtc &&
+                            preview.path != camera.path &&
+                            CameraInputPolicy.previewPath(preview.path)) preview.path else null
+                    if (selectedPath == null) null else {
                     val secret = CameraCredentialStore(context).load(ref)
                     if (secret == null) null else try {
                         if (!CameraInputPolicy.savedCamera(camera.name, camera.host,
-                                camera.port, camera.path, camera.username,
+                                camera.port, selectedPath, camera.username,
                                 secret.toString(Charsets.UTF_8))) null
                         else {
                             val username = android.net.Uri.encode(camera.username)
                             val password = android.net.Uri.encode(secret.toString(Charsets.UTF_8))
-                            "rtsp://$username:$password@${camera.host}:${camera.port}${camera.path}"
+                            "rtsp://$username:$password@${camera.host}:${camera.port}$selectedPath"
                         }
                     } finally { secret.fill(0) }
+                    }
                 }
             } catch (_: Exception) { null }
             main.post {
                 if (disposed || token != generation) return@post
-                if (uri == null) status.text = "Camera setup unavailable"
+                if (uri == null) status.text = if (
+                    ContinuousRecordingService.activeCameraId.get() == cameraId)
+                    "Preview paused for recording" else "Camera setup unavailable"
                 else startPlayer(uri, token)
             }
         }, "a-nvr-grid-camera-load").start()

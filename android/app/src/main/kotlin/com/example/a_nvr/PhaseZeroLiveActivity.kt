@@ -28,18 +28,24 @@ class PhaseZeroLiveActivity : Activity() {
                        val username: String, val password: String,
                        val concurrentTest: Boolean,
                        val savedCameraId: String? = null,
-                       val connectionUpdatedUtc: Long? = null)
+                       val connectionUpdatedUtc: Long? = null,
+                       val baselineReadyCount: Int? = null,
+                       val baselineSessionId: String? = null)
 
     companion object {
         val pending = AtomicReference<Request?>(null)
         val pendingSavedCameraId = AtomicReference<String?>(null)
+        val pendingConcurrentCameraId = AtomicReference<String?>(null)
         val savedFirstFrameRendered = AtomicBoolean(false)
+        val concurrentPreviewVerified = AtomicBoolean(false)
+        val concurrentPreviewFrameRendered = AtomicBoolean(false)
     }
 
     private val handler = Handler(Looper.getMainLooper())
     private var player: ExoPlayer? = null
     private var playerView: PlayerView? = null
     private var firstFrame = false
+    private val verificationCancelled = AtomicBoolean(false)
     private lateinit var status: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,6 +74,50 @@ class PhaseZeroLiveActivity : Activity() {
         layout.addView(close)
         setContentView(layout)
 
+        val concurrentCameraId = pendingConcurrentCameraId.getAndSet(null)
+        if (concurrentCameraId != null) {
+            concurrentPreviewVerified.set(false)
+            concurrentPreviewFrameRendered.set(false)
+            header.text = "A-NVR concurrent preview check"
+            status.text = "Loading saved preview path…"
+            Thread({
+                val request = try {
+                    val database = ANvrDatabase.get(applicationContext)
+                    val camera = database.cameras().find(concurrentCameraId)
+                    val preview = database.cameras().preview(concurrentCameraId)
+                    val credentialRef = camera?.credentialRef
+                    val recorder = database.recorder()
+                    val policy = recorder.policy(concurrentCameraId)
+                    val sessionId = recorder.latestSession(concurrentCameraId)?.id
+                    if (camera == null || !camera.enabled || preview == null ||
+                        preview.connectionUpdatedUtc != camera.updatedUtc ||
+                        preview.path == camera.path ||
+                        !CameraInputPolicy.previewPath(preview.path) ||
+                        credentialRef == null ||
+                        !CameraSecretEnvelope.isValidCameraId(credentialRef) ||
+                        policy?.videoEnabled != true || sessionId == null ||
+                        ContinuousRecordingService.activeCameraId.get() != concurrentCameraId)
+                        null
+                    else {
+                        val secret = CameraCredentialStore(applicationContext)
+                            .load(credentialRef)
+                        if (secret == null) null else try {
+                            Request(camera.host, camera.port, preview.path,
+                                camera.username, secret.toString(Charsets.UTF_8), true,
+                                concurrentCameraId, camera.updatedUtc,
+                                recorder.readyCount(concurrentCameraId), sessionId)
+                        } finally { secret.fill(0) }
+                    }
+                } catch (_: Exception) { null }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (request == null) status.text =
+                        "Preview needs a saved separate path and active video recorder"
+                    else startLive(request, true)
+                }
+            }, "a-nvr-concurrent-preview-load").start()
+            return
+        }
         val savedCameraId = pendingSavedCameraId.getAndSet(null)
         if (savedCameraId != null) {
             savedFirstFrameRendered.set(false)
@@ -110,7 +160,9 @@ class PhaseZeroLiveActivity : Activity() {
     private fun startLive(request: Request, savedMode: Boolean) {
         val view = playerView ?: return
         if (request.concurrentTest &&
-            PhaseZeroRecordingService.reconciledState() != "RUNNING_UNVERIFIED") {
+            (if (request.baselineSessionId != null)
+                ContinuousRecordingService.activeCameraId.get() != request.savedCameraId
+            else PhaseZeroRecordingService.reconciledState() != "RUNNING_UNVERIFIED")) {
             status.text = "Capacity test requires an active bounded recording"
             return
         }
@@ -140,7 +192,10 @@ class PhaseZeroLiveActivity : Activity() {
             media.addListener(object : Player.Listener {
                 override fun onRenderedFirstFrame() {
                     firstFrame = true
-                    if (savedMode) {
+                    if (savedMode && request.baselineSessionId != null) {
+                        concurrentPreviewFrameRendered.set(true)
+                        verifyConcurrentPreview(request)
+                    } else if (savedMode) {
                         savedFirstFrameRendered.set(true)
                         val format = media.videoFormat
                         val cameraId = request.savedCameraId
@@ -169,7 +224,9 @@ class PhaseZeroLiveActivity : Activity() {
                             }, "a-nvr-capability-save").start()
                         }
                     }
-                    status.text = if (request.concurrentTest)
+                    status.text = if (request.baselineSessionId != null)
+                        "Preview frame rendered; waiting for a saved video segment"
+                    else if (request.concurrentTest)
                         "Live frame rendered during recording. Verify the recorder result after this test."
                     else if (savedMode) "Live frame rendered from saved camera"
                     else "Live frame rendered. Confirm this is the selected camera."
@@ -208,10 +265,50 @@ class PhaseZeroLiveActivity : Activity() {
     }
 
     private fun releasePreview() {
+        verificationCancelled.set(true)
         handler.removeCallbacksAndMessages(null)
         playerView?.player = null
         player?.release()
         player = null
+    }
+
+    private fun verifyConcurrentPreview(request: Request) {
+        val cameraId = request.savedCameraId ?: return
+        val sessionId = request.baselineSessionId ?: return
+        val baseline = request.baselineReadyCount ?: return
+        val version = request.connectionUpdatedUtc ?: return
+        Thread({
+            var verified = false
+            for (attempt in 0 until 180) {
+                if (verificationCancelled.get() ||
+                    ContinuousRecordingService.activeCameraId.get() != cameraId) break
+                try {
+                    val database = ANvrDatabase.get(applicationContext)
+                    val recorder = database.recorder()
+                    if (recorder.readyCount(cameraId) > baseline &&
+                        recorder.newestReadySegment(cameraId)?.sessionId == sessionId) {
+                        database.runInTransaction {
+                            val camera = database.cameras().find(cameraId)
+                            if (camera?.updatedUtc == version &&
+                                ContinuousRecordingService.activeCameraId.get() == cameraId) {
+                                verified = database.cameras().markPreviewVerified(cameraId,
+                                    request.path, version, System.currentTimeMillis()) == 1
+                            }
+                        }
+                        break
+                    }
+                } catch (_: Exception) { break }
+                try { Thread.sleep(1_000) }
+                catch (_: InterruptedException) { break }
+            }
+            val outcome = verified && !verificationCancelled.get()
+            if (outcome) concurrentPreviewVerified.set(true)
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) status.text = if (outcome)
+                    "Concurrent preview verified with a new saved segment"
+                else "Preview not verified; Home will protect recording"
+            }
+        }, "a-nvr-concurrent-preview-verify").start()
     }
 
     override fun onStop() {

@@ -1199,7 +1199,10 @@ void main() {
         ),
       ),
     );
-    await tester.enterText(find.byType(TextField), 'Front camera');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Camera display name'),
+      'Front camera',
+    );
     await tester.tap(find.byType(SwitchListTile));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save camera setup'));
@@ -1285,7 +1288,101 @@ void main() {
       'password': 'synthetic-new-secret',
     });
     expect(tester.widget<TextField>(password).controller?.text, isEmpty);
+    await tester.scrollUntilVisible(
+      find.textContaining('Stream capability: unknown'),
+      -180,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.textContaining('Stream capability: unknown'), findsOneWidget);
+  });
+
+  testWidgets('separate preview candidate and check keep the camera ID', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    Map<dynamic, dynamic>? saved;
+    Map<dynamic, dynamic>? checked;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getSavedPreviewPath') {
+        return {'saved': false, 'state': 'UNKNOWN'};
+      }
+      if (call.method == 'setSavedPreviewPath') {
+        saved = call.arguments as Map;
+        return 'CANDIDATE_SAVED';
+      }
+      if (call.method == 'testSavedConcurrentPreview') {
+        checked = call.arguments as Map;
+        return 'OPENED';
+      }
+      return null;
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CameraSetupScreen(
+          cameraId: cameraId,
+          cameraName: 'Imou Ranger 2',
+          enabled: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Save preview candidate'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Save preview candidate'));
+    await tester.pumpAndSettle();
+    expect(saved, {
+      'cameraId': cameraId,
+      'path': '/cam/realmonitor?channel=1&subtype=1',
+    });
+    await tester.scrollUntilVisible(
+      find.text('Verify preview during recording'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Verify preview during recording'));
+    await tester.pumpAndSettle();
+    expect(checked, {'cameraId': cameraId});
+  });
+
+  testWidgets('preview verification refresh keeps an unsaved path private', (
+    tester,
+  ) async {
+    var state = 'CANDIDATE';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getSavedPreviewPath') {
+        return {'saved': true, 'state': state};
+      }
+      return null;
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CameraSetupScreen(
+          cameraId: '123e4567-e89b-12d3-a456-426614174000',
+          cameraName: 'Imou Ranger 2',
+          enabled: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.widgetWithText(TextField, 'Separate RTSP preview path');
+    await tester.scrollUntilVisible(
+      field,
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(tester.widget<TextField>(field).controller?.text, isEmpty);
+    await tester.enterText(field, '/custom/preview');
+    state = 'VERIFIED_CONCURRENT';
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller?.text, '/custom/preview');
+    expect(
+      find.text('Separate preview verified with recording.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('recording policy saves selected camera and segment target', (
@@ -2001,9 +2098,7 @@ void main() {
     expect(field.controller?.text, isEmpty);
   });
 
-  testWidgets('Camera List choice creates no live decoder', (
-    tester,
-  ) async {
+  testWidgets('Camera List choice creates no live decoder', (tester) async {
     const cameraId = '123e4567-e89b-12d3-a456-426614174000';
     Map<dynamic, dynamic>? started;
     messenger.setMockMethodCallHandler(channel, (call) async {
@@ -2075,8 +2170,12 @@ void main() {
     });
     await tester.pumpWidget(const ANvrApp());
     await tester.pumpAndSettle();
-    expect(tester.widget<SegmentedButton<String>>(
-        find.byType(SegmentedButton<String>)).selected, {'HOME_GRID'});
+    expect(
+      tester
+          .widget<SegmentedButton<String>>(find.byType(SegmentedButton<String>))
+          .selected,
+      {'HOME_GRID'},
+    );
     expect(find.byType(AndroidView), findsOneWidget);
     await tester.tap(find.text('Camera List'));
     await tester.pumpAndSettle();
@@ -2132,14 +2231,18 @@ void main() {
     await tester.tap(find.text('Dark'));
     await tester.pumpAndSettle();
     expect(saved, 'DARK');
-    expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
-        ThemeMode.dark);
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.dark,
+    );
     expect(recorderCalls, 0);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(const ANvrApp());
     await tester.pumpAndSettle();
-    expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
-        ThemeMode.dark);
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.dark,
+    );
   });
 
   testWidgets('Home hides stale recorder state while a refresh is pending', (
@@ -2171,10 +2274,17 @@ void main() {
     await tester.pump();
     expect(find.text('Recorder: Loading'), findsOneWidget);
     expect(find.text('2 verified video clips'), findsNothing);
-    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Start'))
-        .onPressed, isNull);
-    pending.complete({'state': 'RECORDING', 'active': true,
-      'readySegments': 3});
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Start'))
+          .onPressed,
+      isNull,
+    );
+    pending.complete({
+      'state': 'RECORDING',
+      'active': true,
+      'readySegments': 3,
+    });
     await tester.pumpAndSettle();
     expect(find.text('Recorder: RECORDING'), findsOneWidget);
     expect(find.text('3 verified video clips'), findsOneWidget);
@@ -2199,8 +2309,12 @@ void main() {
     await tester.pumpWidget(const ANvrApp());
     await tester.pumpAndSettle();
     expect(find.text('Recorder: UNAVAILABLE'), findsOneWidget);
-    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Start'))
-        .onPressed, isNull);
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Start'))
+          .onPressed,
+      isNull,
+    );
     expect(find.byType(AndroidView), findsNothing);
   });
 
@@ -2252,8 +2366,12 @@ void main() {
     expect(saved, 'HOME_LIST');
     oldRead.complete('HOME_GRID');
     await tester.pumpAndSettle();
-    expect(tester.widget<SegmentedButton<String>>(
-        find.byType(SegmentedButton<String>)).selected, {'HOME_LIST'});
+    expect(
+      tester
+          .widget<SegmentedButton<String>>(find.byType(SegmentedButton<String>))
+          .selected,
+      {'HOME_LIST'},
+    );
   });
 
   testWidgets('Home grid pauses previews while the recorder is active', (
@@ -2276,6 +2394,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Preview paused for recording'), findsOneWidget);
     expect(find.byType(AndroidView), findsNothing);
+  });
+
+  testWidgets('verified separate preview stays visible during recording', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getHomeLayout') return 'HOME_GRID';
+      if (call.method == 'listSavedCameras') {
+        return <Map<String, Object?>>[
+          {'cameraId': cameraId, 'name': 'Imou Ranger 2', 'enabled': true},
+        ];
+      }
+      if (call.method == 'getContinuousStatus') {
+        return {
+          'state': 'WRITING_UNVERIFIED',
+          'active': true,
+          'concurrentPreviewVerified': true,
+        };
+      }
+      return null;
+    });
+    await tester.pumpWidget(const ANvrApp());
+    await tester.pumpAndSettle();
+    expect(find.byType(AndroidView), findsOneWidget);
+    expect(find.text('Preview paused for recording'), findsNothing);
   });
 
   testWidgets('media tabs choose a camera before querying its library', (

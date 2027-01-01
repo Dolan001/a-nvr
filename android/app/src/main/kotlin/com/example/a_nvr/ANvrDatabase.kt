@@ -12,8 +12,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(entities = [CameraEntity::class, RecorderIntentEntity::class,
     RecordingSessionEntity::class, RecordingSegmentEntity::class, RecordingGapEntity::class,
     RecordingBoundaryEntity::class, RecorderPolicyEntity::class,
-    CameraCapabilityEntity::class, SnapshotEntity::class],
-    version = 11, exportSchema = true, autoMigrations = [
+    CameraCapabilityEntity::class, CameraPreviewEntity::class,
+    SnapshotEntity::class],
+    version = 12, exportSchema = true, autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7),
@@ -43,11 +44,19 @@ internal abstract class ANvrDatabase : RoomDatabase() {
                     "WHERE source = 'LIVE_RTSP'")
             }
         }
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS camera_preview (" +
+                    "cameraId TEXT NOT NULL PRIMARY KEY, path TEXT NOT NULL, " +
+                    "connectionUpdatedUtc INTEGER NOT NULL, state TEXT NOT NULL, " +
+                    "checkedUtc INTEGER)")
+            }
+        }
 
         fun get(context: Context): ANvrDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext,
                 ANvrDatabase::class.java, "a_nvr.db")
-                .addMigrations(MIGRATION_9_10, MIGRATION_10_11)
+                .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                 .build().also { instance = it }
         }
     }
