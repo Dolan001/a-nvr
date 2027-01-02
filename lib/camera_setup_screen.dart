@@ -34,6 +34,9 @@ class _CameraSetupScreenState extends State<CameraSetupScreen>
   String _message = '';
   String _capability = 'Stream capability: unknown until live view is tested.';
   String _previewState = 'Separate preview: unknown.';
+  String _eventProbeState = 'Camera event service: unverified.';
+  String _eventTopicsState = 'Camera event topics: unverified.';
+  String _liveEventState = 'Live camera event transition: unverified.';
 
   @override
   void initState() {
@@ -231,6 +234,127 @@ class _CameraSetupScreenState extends State<CameraSetupScreen>
     }
   }
 
+  Future<void> _probeSavedEvents() async {
+    if (_busy || !_connectionLoaded) return;
+    setState(() {
+      _busy = true;
+      _eventProbeState = 'Checking saved camera’s local ONVIF service…';
+    });
+    try {
+      final code = await _channel.invokeMethod<String>('probeSavedOnvifEvents', {
+        'cameraId': widget.cameraId,
+      }).timeout(const Duration(seconds: 12));
+      if (!mounted) return;
+      setState(() => _eventProbeState = switch (code) {
+        'EVENT_SERVICE_ADVERTISED' =>
+          'ONVIF event service advertised. Real event topics and transitions still need verification.',
+        'EVENT_SERVICE_NOT_LISTED' =>
+          'The authenticated ONVIF device reply listed no event service.',
+        'EVENT_ENDPOINT_UNVERIFIED' =>
+          'ONVIF listed Events, but its service address did not match this camera.',
+        'AUTH_REJECTED' =>
+          'The camera rejected the saved device login for ONVIF.',
+        'AUTH_METHOD_UNAVAILABLE' =>
+          'This ONVIF path requested an authentication method A-NVR cannot use yet.',
+        'STANDARD_PATH_NOT_FOUND' =>
+          'No ONVIF service at the standard port 80 path. A different local path may exist.',
+        'NOT_ONVIF_REPLY' =>
+          'Port 80 answered, but its reply was not an ONVIF device service.',
+        'HTML_REPLY' =>
+          'The camera returned a web page at the standard ONVIF path.',
+        'SOAP_AUTH_FAULT' =>
+          'The camera returned an ONVIF authentication fault; its ONVIF login may differ from RTSP.',
+        'SOAP_ACTION_FAULT' =>
+          'The camera recognized SOAP but rejected this ONVIF capability request.',
+        'SOAP_OTHER_FAULT' || 'SOAP_UNEXPECTED_REPLY' =>
+          'The camera answered SOAP, but the event service is still unverified.',
+        'NO_WIFI' => 'Connect to the camera’s Wi-Fi network first.',
+        'CAMERA_UNAVAILABLE' || 'LOGIN_UNAVAILABLE' =>
+          'Saved camera connection or device login is unavailable.',
+        'TIMEOUT' || 'TRANSPORT_FAILED' =>
+          'The saved camera did not complete this local ONVIF check.',
+        _ => 'ONVIF event capability remains unverified ($code).',
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _eventProbeState = 'Local ONVIF check unavailable.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _probeSavedEventTopics() async {
+    if (_busy || !_connectionLoaded) return;
+    setState(() {
+      _busy = true;
+      _eventTopicsState = 'Checking local camera event topics…';
+    });
+    try {
+      final code = await _channel.invokeMethod<String>('probeSavedOnvifTopics', {
+        'cameraId': widget.cameraId,
+      }).timeout(const Duration(seconds: 12));
+      if (!mounted) return;
+      setState(() => _eventTopicsState = switch (code) {
+        'EVENT_TOPICS_ADVERTISED' =>
+          'Camera lists event topics. A real motion transition is still unverified.',
+        'EVENT_TOPICS_NOT_LISTED' =>
+          'Camera event service replied without event topics.',
+        'EVENT_ENDPOINT_UNVERIFIED' =>
+          'The advertised event address did not match this saved camera.',
+        'AUTH_REJECTED' => 'Camera rejected the saved device login for events.',
+        'NO_WIFI' => 'Connect to the camera’s Wi-Fi network first.',
+        _ => 'Camera event topics remain unverified ($code).',
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _eventTopicsState = 'Camera event topic check unavailable.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _probeSavedLiveEvents() async {
+    if (_busy || !_connectionLoaded) return;
+    setState(() {
+      _busy = true;
+      _liveEventState = 'Listening for camera events for up to 30 seconds…';
+    });
+    try {
+      final code = await _channel.invokeMethod<String>(
+        'probeSavedOnvifLiveEvents',
+        {'cameraId': widget.cameraId},
+      ).timeout(const Duration(seconds: 45));
+      if (!mounted) return;
+      setState(() => _liveEventState = switch (code) {
+        'MOTION_START' =>
+          'Camera-origin motion START received. Event recording is not armed yet.',
+        'MOTION_END' =>
+          'Camera-origin motion END received. A START still needs verification.',
+        'PULL_IDLE_OK' =>
+          'Camera event listener stayed connected; no notification arrived during this check.',
+        'OTHER_NOTIFICATIONS' =>
+          'Camera sent notifications, but none matched a verified motion transition.',
+        'MOTION_TOPIC_UNMAPPED' =>
+          'Camera sent a motion-topic message with no new mapped transition.',
+        'MOTION_INITIALIZED_ONLY' =>
+          'Camera sent an initial motion state; no new motion transition was observed.',
+        'MOTION_DATA_UNMAPPED' =>
+          'Camera sent a motion-topic update with fields A-NVR cannot map yet.',
+        'PULL_ENDPOINT_UNVERIFIED' =>
+          'Camera did not return a safe same-camera subscription address.',
+        _ => 'Live camera event transition remains unverified ($code).',
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _liveEventState = 'Live event check unavailable.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _save() async {
     if (_busy) return;
     final name = _name.text.trim();
@@ -409,6 +533,21 @@ class _CameraSetupScreenState extends State<CameraSetupScreen>
               onPressed: _busy ? null : _saveConnection,
               child: const Text('Save camera connection'),
             ),
+            OutlinedButton(
+              onPressed: _busy ? null : _probeSavedEvents,
+              child: const Text('Check saved camera ONVIF events'),
+            ),
+            Text(_eventProbeState),
+            OutlinedButton(
+              onPressed: _busy ? null : _probeSavedEventTopics,
+              child: const Text('Check saved camera event topics'),
+            ),
+            Text(_eventTopicsState),
+            OutlinedButton(
+              onPressed: _busy ? null : _probeSavedLiveEvents,
+              child: const Text('Listen for camera events (30 seconds)'),
+            ),
+            Text(_liveEventState),
           ],
           const Divider(),
           const Text('Live Grid during recording'),

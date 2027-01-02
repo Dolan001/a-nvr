@@ -214,9 +214,10 @@ class _CameraRecordingSettingsScreenState
                   : (value) => setState(() => _mode = value ?? _mode),
             ),
             const Text(
-              'Camera-event mode is unavailable: no verified local '
-              'camera-origin event source. It will never fall back to motion '
-              'inferred from the video.',
+              'A local camera motion event was verified for the Imou test unit. '
+              'Event-only recording is still unavailable until the native '
+              'listener, clip storage, and playback are tested. It will never '
+              'fall back to motion inferred from video.',
             ),
             SwitchListTile(
               title: const Text('Video'),

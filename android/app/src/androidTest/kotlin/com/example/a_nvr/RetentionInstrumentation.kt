@@ -46,6 +46,7 @@ class RetentionInstrumentation : Instrumentation() {
     private var verifyCameraArchiveSynthetic = false
     private var verifyArchivedMediaCleanupSynthetic = false
     private var verifyImouEventCapability = false
+    private var verifyImouLiveEvents = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
@@ -78,6 +79,8 @@ class RetentionInstrumentation : Instrumentation() {
             arguments?.getString("verifyArchivedMediaCleanupSynthetic") == "true"
         verifyImouEventCapability =
             arguments?.getString("verifyImouEventCapability") == "true"
+        verifyImouLiveEvents =
+            arguments?.getString("verifyImouLiveEvents") == "true"
         start()
     }
 
@@ -304,7 +307,35 @@ class RetentionInstrumentation : Instrumentation() {
         } else true
         if (verifyArchivedMediaCleanupSynthetic) result.putString("archiveCleanup",
             if (cleanupPassed) "PASS" else "FAIL")
+        val authChecked = if (verifyImouEventCapability) {
+            try {
+                val header = SavedOnvifEventProbe.digestAuthorization(
+                    "Digest realm=\"fixture\", nonce=\"fixture-nonce\", qop=\"auth\"",
+                    "fixture-user", "fixture-secret", "/onvif/device_service")
+                check(header?.startsWith("Digest username=\"fixture-user\"") == true)
+                check(!header.contains("fixture-secret"))
+                check(SavedOnvifEventProbe.digestAuthorization(
+                    "Basic realm=\"fixture\"", "fixture-user", "fixture-secret",
+                    "/onvif/device_service") == null)
+                check(SavedOnvifEventProbe.digestAuthorization(
+                    "Digest realm=\"fixture\", nonce=\"fixture-nonce\", qop=\"auth-int\"",
+                    "fixture-user", "fixture-secret", "/onvif/device_service") == null)
+                true
+            } catch (_: Exception) { false }
+        } else true
+        var xmlChecked = true
         if (verifyImouEventCapability) {
+            result.putString("onvifAuthSynthetic", if (authChecked) "PASS" else "FAIL")
+            val fixtureXml = "<s:Envelope xmlns:s='http://www.w3.org/2003/05/soap-envelope' " +
+                "xmlns:tds='http://www.onvif.org/ver10/device/wsdl'>" +
+                "<s:Body><tds:GetServicesResponse/></s:Body></s:Envelope>"
+            val fixtureBytes = fixtureXml.toByteArray(Charsets.UTF_8)
+            xmlChecked = OnvifProbeXml.classifyServices(fixtureBytes) ==
+                "EVENT_SERVICE_NOT_LISTED" &&
+                OnvifProbeXml.classifyServices(
+                    "<!DOCTYPE x [<!ENTITY e SYSTEM 'file:///etc/passwd'>]>$fixtureXml"
+                        .toByteArray(Charsets.UTF_8)) == "INVALID_RESPONSE"
+            result.putString("onvifXmlSynthetic", if (xmlChecked) "PASS" else "FAIL")
             val codes = try {
                 val camera = ANvrDatabase.get(targetContext).cameras().list()
                     .single { it.name == "Imou Ranger 2" }
@@ -313,13 +344,35 @@ class RetentionInstrumentation : Instrumentation() {
             } catch (_: Exception) { Pair("PROBE_FAILED", "PROBE_FAILED") }
             result.putString("imouStandardOnvif", codes.first)
             result.putString("imouEventAdvertisement", codes.second)
+            val authenticated = try {
+                val camera = ANvrDatabase.get(targetContext).cameras().list()
+                    .single { it.name == "Imou Ranger 2" }
+                SavedOnvifEventProbe.check(targetContext, camera.id)
+            } catch (_: Exception) { "PROBE_FAILED" }
+            result.putString("imouAuthenticatedOnvif", authenticated)
+            val topics = try {
+                val camera = ANvrDatabase.get(targetContext).cameras().list()
+                    .single { it.name == "Imou Ranger 2" }
+                SavedOnvifEventProbe.checkTopics(targetContext, camera.id)
+            } catch (_: Exception) { "PROBE_FAILED" }
+            result.putString("imouEventTopics", topics)
+        }
+        if (verifyImouLiveEvents) {
+            val liveCode = try {
+                val camera = ANvrDatabase.get(targetContext).cameras().list()
+                    .single { it.name == "Imou Ranger 2" }
+                SavedOnvifEventProbe.checkLiveEvents(targetContext, camera.id) {
+                    sendStatus(0, Bundle().apply { putString("imouListener", "READY") })
+                }
+            } catch (_: Exception) { "PROBE_FAILED" }
+            result.putString("imouLiveEventProbe", liveCode)
         }
         finish(if (passed && policyPassed && gapPassed && livePassed && offlinePassed &&
                 seekPassed &&
                 imagePassed && activeImagePassed && stoppedImagePassed && intervalPassed &&
                 imageOnlyPassed && videoOnlyPassed && gridPassed && gridRecorderPassed &&
                 thumbnailPassed && galleryPassed && concurrentHomePassed && expandPassed &&
-                bridgePassed && archivePassed && cleanupPassed)
+                bridgePassed && archivePassed && cleanupPassed && authChecked && xmlChecked)
             Activity.RESULT_OK else
             Activity.RESULT_CANCELED, result)
     }
@@ -1553,7 +1606,7 @@ class RetentionInstrumentation : Instrumentation() {
             check(CaptureModePolicy.continuousStartError("CONTINUOUS") == null)
             check(!CaptureModePolicy.canSave("CAMERA_EVENT"))
             check(CaptureModePolicy.continuousStartError("CAMERA_EVENT") ==
-                "EVENT_SOURCE_UNVERIFIED")
+                "EVENT_RECORDING_UNAVAILABLE")
             val configured = dao.policy(cameraId)!!.copy(mode = "CONTINUOUS")
             check(CaptureModePolicy.continuousStartError(configured) == null)
             check(CaptureModePolicy.continuousStartError(configured.copy(

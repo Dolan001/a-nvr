@@ -1296,6 +1296,75 @@ void main() {
     expect(find.textContaining('Stream capability: unknown'), findsOneWidget);
   });
 
+  testWidgets('saved ONVIF probe sends only camera ID and labels advertisement', (
+    tester,
+  ) async {
+    const cameraId = '123e4567-e89b-12d3-a456-426614174000';
+    Map<dynamic, dynamic>? request;
+    Map<dynamic, dynamic>? topicRequest;
+    Map<dynamic, dynamic>? liveRequest;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getSavedCameraConnection') {
+        return {
+          'host': '10.0.0.2',
+          'port': 554,
+          'path': '/synthetic',
+          'username': 'fixture',
+        };
+      }
+      if (call.method == 'probeSavedOnvifEvents') {
+        request = call.arguments as Map;
+        return 'EVENT_SERVICE_ADVERTISED';
+      }
+      if (call.method == 'probeSavedOnvifTopics') {
+        topicRequest = call.arguments as Map;
+        return 'EVENT_TOPICS_ADVERTISED';
+      }
+      if (call.method == 'probeSavedOnvifLiveEvents') {
+        liveRequest = call.arguments as Map;
+        return 'MOTION_START';
+      }
+      return null;
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CameraSetupScreen(
+          cameraId: cameraId,
+          cameraName: 'Imou Ranger 2',
+          enabled: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Check saved camera ONVIF events'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Check saved camera ONVIF events'));
+    await tester.pumpAndSettle();
+    expect(request, {'cameraId': cameraId});
+    expect(find.textContaining('Real event topics and transitions'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Check saved camera event topics'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Check saved camera event topics'));
+    await tester.pumpAndSettle();
+    expect(topicRequest, {'cameraId': cameraId});
+    expect(find.textContaining('A real motion transition'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Listen for camera events (30 seconds)'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Listen for camera events (30 seconds)'));
+    await tester.pumpAndSettle();
+    expect(liveRequest, {'cameraId': cameraId});
+    expect(find.textContaining('motion START received'), findsOneWidget);
+  });
+
   testWidgets('separate preview candidate and check keep the camera ID', (
     tester,
   ) async {
@@ -1456,14 +1525,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(saved?['retentionDays'], 1);
     await tester.scrollUntilVisible(
-      find.textContaining('Camera-event mode is unavailable'),
+      find.textContaining('Event-only recording is still unavailable'),
       -160,
       scrollable: find.byType(Scrollable).first,
     );
     expect(
-      find.textContaining('Camera-event mode is unavailable'),
+      find.textContaining('Event-only recording is still unavailable'),
       findsOneWidget,
     );
+    await tester.ensureVisible(find.text('Continuous capture'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Continuous capture'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Off').last);

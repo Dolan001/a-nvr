@@ -29,7 +29,7 @@ internal object CaptureModePolicy {
     fun continuousStartError(mode: String): String? = when (mode) {
         "CONTINUOUS" -> null
         "OFF" -> "POLICY_OFF"
-        else -> "EVENT_SOURCE_UNVERIFIED"
+        else -> "EVENT_RECORDING_UNAVAILABLE"
     }
 
     fun continuousStartError(policy: RecorderPolicyEntity?): String? {

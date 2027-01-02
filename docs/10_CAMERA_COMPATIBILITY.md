@@ -33,7 +33,7 @@ Commands are desktop checks, not Android implementation. Stop if connection hang
 | Camera SD removed/failed | independent recording | NOT TESTED |
 | Camera power restart | auto reconnect and gap | NOT TESTED |
 | Media3 live/recorded MKV | supported real device | NOT TESTED |
-| ONVIF event capability | P0 probe; supported firmware only | NOT TESTED |
+| ONVIF event capability | P0 probe; supported firmware only | PASS for bounded same-LAN Imou service, topics and motion START/END on S10e (2 January 2027); event-only media, locked/no-WAN event monitoring and other firmware NOT RUN |
 | Automatic discovery/PTZ | optional P1 | NOT TESTED |
 
 Never claim a codec is supported merely because FFmpeg demuxes it. Test output container, real device decoding, seeking, AV sync and export separately. If main stream HEVC-only, gate P0 release on tested alternative H.264 configuration or documented extension to HEVC with actual hardware playback support.

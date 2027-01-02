@@ -72,6 +72,8 @@ P0 tests OFF-01–06 mandatory for MVP; edge tests independently gated, never im
 ## v1.2 mandatory QA gate
 Execute all EV-01–12 and MC-01–07 in docs/14_EVENT_MULTI_CAMERA.md, including quiet overnight and simultaneous offline recording. Real-device test both Imou Ranger 2 and Meari S1 Plus; report exact firmware and actual event capabilities. Synthetic ONVIF/RTSP fixtures cover unsupported/error states but cannot substitute for real camera event success. At least one verified camera event feed required to pass the event gate; two concurrent real cameras required for supported-device multi-camera gate. Record blocked cases rather than claim brand compatibility. Verify 72h dual-camera soak and no unexplained coverage loss, including quiet and event-active intervals; thermal/storage/admission measurements recorded.
 
+2 January 2027 evidence: the saved Imou on the S10e returned authenticated ONVIF Event Service, a TopicSet, and separate live PullPoint `MOTION_START` and `MOTION_END` results. This is a bounded source-interface PASS for that unit only; EV-01–12 event media, locked/no-WAN monitoring and quiet coverage are still NOT RUN. Meari event access and the two-camera physical cases remain BLOCKED by the owner's deferral. See docs/STATUS.md for commands and results.
+
 ## v1.4 network acceptance matrix
 All physical tests NOT RUN. P0 NET-01,05–12,17 plus existing OFF/EV/MC and media gates. P1/P2 tests are deferred, not release blockers. Verify playable files/JPEG, independent events where supported, route evidence and timestamps. Use real owner cameras; never fake PASS.
 | ID / priority | Acceptance case |

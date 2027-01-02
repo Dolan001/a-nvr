@@ -1160,8 +1160,8 @@ class MainActivity : FlutterActivity() {
                         }
                         if (requestedMode != null && !CaptureModePolicy.canSave(requestedMode)) {
                             if (requestedMode == "CAMERA_EVENT") result.error(
-                                "EVENT_SOURCE_UNVERIFIED",
-                                "Camera-event mode needs a verified local event source.", null)
+                                "EVENT_RECORDING_UNAVAILABLE",
+                                "Camera-event recording is not available yet.", null)
                             else result.error("INVALID_INPUT", "Unknown capture mode.", null)
                             return@setMethodCallHandler
                         }
@@ -1479,6 +1479,72 @@ class MainActivity : FlutterActivity() {
                                 result.success(outcome)
                             }
                         }, "a-nvr-onvif-event-service-probe").start()
+                    }
+                    "probeSavedOnvifEvents" -> {
+                        val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId)) {
+                            result.error("INVALID_INPUT", "Select a saved camera.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!eventServiceProbing.compareAndSet(false, true)) {
+                            result.error("BUSY", "An event service check is active.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val outcome = try {
+                                SavedOnvifEventProbe.check(applicationContext, cameraId)
+                            } catch (_: Exception) { "PROBE_FAILED" }
+                            runOnUiThread {
+                                eventServiceProbing.set(false)
+                                result.success(outcome)
+                            }
+                        }, "a-nvr-saved-onvif-probe").start()
+                    }
+                    "probeSavedOnvifTopics" -> {
+                        val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId)) {
+                            result.error("INVALID_INPUT", "Select a saved camera.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!eventServiceProbing.compareAndSet(false, true)) {
+                            result.error("BUSY", "An event service check is active.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val outcome = try {
+                                SavedOnvifEventProbe.checkTopics(applicationContext, cameraId)
+                            } catch (_: Exception) { "PROBE_FAILED" }
+                            runOnUiThread {
+                                eventServiceProbing.set(false)
+                                result.success(outcome)
+                            }
+                        }, "a-nvr-saved-onvif-topics").start()
+                    }
+                    "probeSavedOnvifLiveEvents" -> {
+                        val cameraId = (call.arguments as? Map<*, *>)?.get("cameraId") as? String ?: ""
+                        if (!CameraSecretEnvelope.isValidCameraId(cameraId)) {
+                            result.error("INVALID_INPUT", "Select a saved camera.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (ContinuousRecordingService.activeCameraId.get() != null ||
+                            PhaseZeroStatePolicy.isTransient(
+                                PhaseZeroRecordingService.reconciledState())) {
+                            result.error("BUSY", "Stop the test recorder first.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!eventServiceProbing.compareAndSet(false, true)) {
+                            result.error("BUSY", "An event check is active.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread({
+                            val outcome = try {
+                                SavedOnvifEventProbe.checkLiveEvents(applicationContext, cameraId)
+                            } catch (_: Exception) { "PROBE_FAILED" }
+                            runOnUiThread {
+                                eventServiceProbing.set(false)
+                                result.success(outcome)
+                            }
+                        }, "a-nvr-saved-onvif-live-events").start()
                     }
                     "probeStandardOnvifPath" -> {
                         val host = (call.arguments as? Map<*, *>)?.get("host") as? String ?: ""
