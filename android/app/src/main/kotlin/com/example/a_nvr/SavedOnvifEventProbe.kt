@@ -171,15 +171,15 @@ internal object SavedOnvifEventProbe {
                         "<tev:PullMessages xmlns:tev=\"http://www.onvif.org/ver10/events/wsdl\"><tev:Timeout>PT8S</tev:Timeout><tev:MessageLimit>8</tev:MessageLimit></tev:PullMessages>",
                         readTimeoutMs = 11_000)
                     if (pulled.code != 200) return classify(pulled)
+                    val transitions = OnvifProbeXml.motionTransitions(pulled.bytes)
+                        ?: return "PULL_INVALID"
+                    if (transitions.any { it.edge == "START" }) return "MOTION_START"
+                    if (transitions.any { it.edge == "END" }) outcome = "MOTION_END"
                     val code = OnvifProbeXml.classifyPulledEvents(pulled.bytes)
-                    if (code == "MOTION_START") return code
-                    if (code == "MOTION_END") {
-                        outcome = code
-                    } else {
-                        if (code == "PULL_INVALID")
-                            return "PULL_${OnvifProbeXml.classifyUnexpectedReply(pulled.bytes)}"
-                        if (code != "PULL_IDLE_OK" && outcome != "MOTION_END") outcome = code
-                    }
+                    if (code == "PULL_INVALID")
+                        return "PULL_${OnvifProbeXml.classifyUnexpectedReply(pulled.bytes)}"
+                    if (code !in setOf("PULL_IDLE_OK", "MOTION_START", "MOTION_END") &&
+                        outcome != "MOTION_END") outcome = code
                     val pause = (deadline - SystemClock.elapsedRealtime()).coerceIn(0L, 1000L)
                     if (pause > 0) try { Thread.sleep(pause) }
                         catch (_: InterruptedException) { return "CANCELLED" }

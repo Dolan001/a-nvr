@@ -335,7 +335,35 @@ class RetentionInstrumentation : Instrumentation() {
                 OnvifProbeXml.classifyServices(
                     "<!DOCTYPE x [<!ENTITY e SYSTEM 'file:///etc/passwd'>]>$fixtureXml"
                         .toByteArray(Charsets.UTF_8)) == "INVALID_RESPONSE"
+            val pullFixture = "<e:PullMessagesResponse " +
+                "xmlns:e='http://www.onvif.org/ver10/events/wsdl' " +
+                "xmlns:n='http://docs.oasis-open.org/wsn/b-2' " +
+                "xmlns:t='http://www.onvif.org/ver10/topics' " +
+                "xmlns:s='http://www.onvif.org/ver10/schema'>" +
+                listOf("true", "false").joinToString("") { value ->
+                    "<n:NotificationMessage><n:Topic>" +
+                    "t:RuleEngine/CellMotionDetector/Motion</n:Topic>" +
+                    "<s:Message PropertyOperation='Changed'><s:Data>" +
+                    "<s:SimpleItem Name='State' Value='$value'/>" +
+                    "</s:Data></s:Message></n:NotificationMessage>"
+                } + "</e:PullMessagesResponse>"
+            val parsedTransitions = OnvifProbeXml.motionTransitions(
+                pullFixture.toByteArray(Charsets.UTF_8))
+            val edges = parsedTransitions?.map { it.edge }
+            val transitionChecked = edges == listOf("START", "END")
+            val episodeChecked = if (parsedTransitions?.size == 2) {
+                val reducer = EventEpisodePolicy()
+                reducer.accept(parsedTransitions[0], 1000L) == EventEpisodePolicy.Action.OPEN &&
+                    reducer.accept(parsedTransitions[1], 2000L) == EventEpisodePolicy.Action.CLOSE &&
+                    !reducer.isActive
+            } else false
+            xmlChecked = xmlChecked && transitionChecked
             result.putString("onvifXmlSynthetic", if (xmlChecked) "PASS" else "FAIL")
+            result.putString("onvifTransitionSynthetic",
+                if (transitionChecked) "PASS" else "FAIL")
+            result.putString("eventEpisodeSynthetic",
+                if (episodeChecked) "PASS" else "FAIL")
+            xmlChecked = xmlChecked && episodeChecked
             val codes = try {
                 val camera = ANvrDatabase.get(targetContext).cameras().list()
                     .single { it.name == "Imou Ranger 2" }

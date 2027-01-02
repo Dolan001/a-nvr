@@ -5,6 +5,9 @@ import java.io.StringReader;
 import java.nio.ByteBuffer;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.xml.sax.InputSource;
@@ -260,6 +263,92 @@ public final class OnvifProbeXml {
             if (addresses.getLength() != 1) return null;
             return safeEndpoint(addresses.item(0).getTextContent(), expectedHost, true);
         } catch (Exception ignored) { return null; }
+    }
+
+    /** Internal ordered camera-origin transitions from one bounded PullMessages response. */
+    public static List<MotionTransition> motionTransitions(byte[] bytes) {
+        try {
+            Document document = parse(bytes);
+            if (document == null) return null;
+            NodeList responses = document.getElementsByTagNameNS(
+                "http://www.onvif.org/ver10/events/wsdl", "PullMessagesResponse");
+            if (responses.getLength() != 1) return null;
+            NodeList notifications = ((Element) responses.item(0)).getElementsByTagNameNS(
+                "http://docs.oasis-open.org/wsn/b-2", "NotificationMessage");
+            if (notifications.getLength() > 32) return null;
+            List<MotionTransition> found = new ArrayList<>();
+            for (int i = 0; i < notifications.getLength(); i++) {
+                Element notification = (Element) notifications.item(i);
+                NodeList topics = notification.getElementsByTagNameNS(
+                    "http://docs.oasis-open.org/wsn/b-2", "Topic");
+                if (topics.getLength() != 1) continue;
+                Element topic = (Element) topics.item(0);
+                String expression = topic.getTextContent().trim();
+                int colon = expression.indexOf(':');
+                if (colon < 1) continue;
+                String namespace = topic.lookupNamespaceURI(expression.substring(0, colon));
+                String path = expression.substring(colon + 1);
+                if (!"http://www.onvif.org/ver10/topics".equals(namespace) ||
+                    !("RuleEngine/CellMotionDetector/Motion".equals(path) ||
+                        "VideoSource/MotionAlarm".equals(path))) continue;
+                NodeList messages = notification.getElementsByTagNameNS(
+                    "http://www.onvif.org/ver10/schema", "Message");
+                if (messages.getLength() > 4) return null;
+                for (int j = 0; j < messages.getLength(); j++) {
+                    Element message = (Element) messages.item(j);
+                    if (!"Changed".equals(message.getAttribute("PropertyOperation"))) continue;
+                    String source = sourceKey(message);
+                    NodeList data = message.getElementsByTagNameNS(
+                        "http://www.onvif.org/ver10/schema", "Data");
+                    if (data.getLength() != 1) continue;
+                    NodeList items = ((Element) data.item(0)).getElementsByTagNameNS(
+                        "http://www.onvif.org/ver10/schema", "SimpleItem");
+                    if (items.getLength() > 16) return null;
+                    for (int k = 0; k < items.getLength(); k++) {
+                        Element item = (Element) items.item(k);
+                        if (!("State".equals(item.getAttribute("Name")) ||
+                            "IsMotion".equals(item.getAttribute("Name")))) continue;
+                        String value = item.getAttribute("Value");
+                        String edge = "true".equalsIgnoreCase(value) || "1".equals(value)
+                            ? "START" : "false".equalsIgnoreCase(value) || "0".equals(value)
+                            ? "END" : null;
+                        if (edge != null) found.add(new MotionTransition(path, source, edge));
+                        break;
+                    }
+                }
+            }
+            return Collections.unmodifiableList(found);
+        } catch (Exception ignored) { return null; }
+    }
+
+    private static String sourceKey(Element message) {
+        NodeList sources = message.getElementsByTagNameNS(
+            "http://www.onvif.org/ver10/schema", "Source");
+        if (sources.getLength() != 1) return "";
+        NodeList items = ((Element) sources.item(0)).getElementsByTagNameNS(
+            "http://www.onvif.org/ver10/schema", "SimpleItem");
+        if (items.getLength() > 8) return "";
+        StringBuilder key = new StringBuilder();
+        for (int i = 0; i < items.getLength(); i++) {
+            Element item = (Element) items.item(i);
+            String name = item.getAttribute("Name");
+            String value = item.getAttribute("Value");
+            if (name.length() > 64 || value.length() > 128) return "";
+            key.append(name).append('=').append(value).append(';');
+        }
+        return key.toString();
+    }
+
+    public static final class MotionTransition {
+        public final String topic;
+        public final String source;
+        public final String edge;
+
+        private MotionTransition(String topic, String source, String edge) {
+            this.topic = topic;
+            this.source = source;
+            this.edge = edge;
+        }
     }
 
     /** Fixed result only. A notification is not automatically a motion event. */

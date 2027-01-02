@@ -82,6 +82,29 @@ public final class OnvifProbeXmlTest {
         equal("PULL_IDLE_OK", OnvifProbeXml.classifyPulledEvents(xml(pullPrefix + pullSuffix)));
         equal("MOTION_START", OnvifProbeXml.classifyPulledEvents(
             xml(pullPrefix + notification + pullSuffix)));
+        String sourceNotification = notification.replace("<tt:Data>",
+            "<tt:Source><tt:SimpleItem Name='VideoSourceConfigurationToken' " +
+            "Value='fixture-source'/></tt:Source><tt:Data>");
+        String endNotification = sourceNotification.replace("Value='true'", "Value='false'");
+        java.util.List<OnvifProbeXml.MotionTransition> transitions =
+            OnvifProbeXml.motionTransitions(xml(pullPrefix + sourceNotification +
+                endNotification + pullSuffix));
+        if (transitions == null || transitions.size() != 2 ||
+            !"START".equals(transitions.get(0).edge) ||
+            !"END".equals(transitions.get(1).edge) ||
+            !transitions.get(0).source.equals(transitions.get(1).source) ||
+            !transitions.get(0).source.contains("fixture-source"))
+            throw new AssertionError("Ordered transitions or source identity lost");
+        if (!OnvifProbeXml.motionTransitions(xml(pullPrefix +
+                notification.replace("PropertyOperation='Changed'",
+                    "PropertyOperation='Initialized'") + pullSuffix)).isEmpty())
+            throw new AssertionError("Initialization is not a new trigger");
+        if (!OnvifProbeXml.motionTransitions(xml(pullPrefix +
+                notification.replace("CellMotionDetector/Motion", "Other/Status") +
+                pullSuffix)).isEmpty())
+            throw new AssertionError("Unrelated topic accepted as motion");
+        if (OnvifProbeXml.motionTransitions(xml("<bad/>")) != null)
+            throw new AssertionError("Unrelated XML accepted as a pull response");
         equal("OTHER_NOTIFICATIONS", OnvifProbeXml.classifyPulledEvents(
             xml(pullPrefix + notification.replace("CellMotionDetector/Motion", "Other/Status") +
                 pullSuffix)));
